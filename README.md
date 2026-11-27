@@ -78,6 +78,18 @@ The review found news items that were about, contact or product pages, and 8 fac
 - **Job boards:** ads from a linked recruitment portal are published only when the portal page is the company's own, not a shared job board.
 - **Contacts:** website phones and e-mails come only from pages on the company's own domain, and JSON-LD e-mails must be on that domain.
 - **Brands:** a brand that names a different legal entity ("VSK Fiskeredskaper AS" on VSK Regnskap AS's site) or is a template placeholder ("Your Site Title", "Default …") is rejected.
+- **Synthesis:** two new parts.
+  - *Key figures*: operating and net margin, equity ratio or negative equity, consecutive losses, and growth over the filed years. They are computed from the filed accounts and cited.
+  - *What changed*: on a first run this now reports the changes the sources themselves date. Examples are year-over-year moves in revenue, result and equity ("operating result turned from NOK -6.9 m to NOK 18.8 m"), renamings, the date each leadership role group last changed, new workplaces, VAT registration, recent news and open job ads.
+- **Viewer:**
+  - On desktop it opens on the most complete profile rather than an empty pane.
+  - A coverage overview turns each count (verified website, hiring, news, social, changed, not found) into a one-click filter.
+  - Every profile has *Add to compare* and *Compare with…*, with companies in the same industry listed first.
+  - Profiles show annual accounts by year, each year linked to its filing.
+  - The side-by-side view adds key figures and what changed.
+  - There is a light/dark toggle.
+  - The data file is about a quarter smaller: source names are shared, and duplicate URLs and unused fields are dropped.
+- **More facts per company:** up to 20 dated articles (was 10) and 5 website phones and e-mails (was 3), all through the stricter rules above.
 
 ## What changed in version 2.2
 

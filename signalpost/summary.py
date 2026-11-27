@@ -3,8 +3,28 @@
 Each sentence lists the claim ids that support it, so nothing in the summary
 goes beyond the evidence. Unknowns are stated explicitly.
 """
+from datetime import date, datetime, timezone
+
 from .evidence import SECTIONS
 from .official import LEGAL_FORMS_EN
+
+# the register dates a role group (its last change), not each person's start
+ROLE_GROUPS = {"chief_executive": "CEO", "board_chair": "board", "board_deputy_chair": "board", "board_member": "board",
+               "board_deputy_member": "board", "auditor": "auditor", "accountant": "accountant", "business_manager": "business manager"}
+
+
+def _pct(new, old):
+    if old in (None, 0) or new is None:
+        return None
+    return (new - old) / abs(old) * 100
+
+
+def _years_ago(iso, today):
+    try:
+        d = date.fromisoformat(str(iso)[:10])
+    except ValueError:
+        return None
+    return (today - d).days / 365.25
 
 
 def _money(v):
@@ -97,6 +117,104 @@ def build(claims, sections, changes, ctx):
             t += f"; revenue {chg:+.0f}% vs {rev[1]['value']['fiscal_year']} (derived from the two filings)"
             sup.append(rev[1])
         say("financials", t + ".", *sup)
+    # key figures and signals derived from the latest filing (ratios are computed, not opinions)
+    def series(field):
+        return {c["value"]["fiscal_year"]: c for c in by.get(field, []) if c["value"].get("scope") == "company"
+                and c["value"].get("amount") is not None}
+    R, OP, NP, EQ, TA = (series(f) for f in ("revenue", "operating_profit", "net_profit", "equity", "total_assets"))
+    years = sorted(set(R) | set(NP) | set(EQ), reverse=True)
+    sig, sig_sup = [], []
+    if years:
+        y = years[0]
+        if y in R and R[y]["value"]["amount"] > 0:
+            for label, ser in (("operating margin", OP), ("net margin", NP)):
+                if y in ser:
+                    m = ser[y]["value"]["amount"] / R[y]["value"]["amount"] * 100
+                    sig.append(f"{label} {m:.0f}%" if m >= -100 else f"{label} below -100% (the {label.split()[0]} loss exceeds revenue)")
+                    sig_sup += [R[y], ser[y]]
+        if y in EQ and EQ[y]["value"]["amount"] < 0:
+            sig.append(f"negative equity ({_money(EQ[y]['value'])})")
+            sig_sup.append(EQ[y])
+        elif y in EQ and y in TA and TA[y]["value"]["amount"] > 0:
+            sig.append(f"equity ratio {EQ[y]['value']['amount'] / TA[y]['value']['amount'] * 100:.0f}%")
+            sig_sup += [EQ[y], TA[y]]
+        losses = [yy for yy in years[:3] if yy in NP and NP[yy]["value"]["amount"] < 0]
+        if len(losses) >= 2 and losses == [yy for yy in years[:len(losses)]]:
+            sig.append(f"net loss in each of the last {len(losses)} filed years")
+            sig_sup += [NP[yy] for yy in losses]
+        elif y in NP and NP[y]["value"]["amount"] < 0:
+            sig.append(f"net loss in {y}")
+            sig_sup.append(NP[y])
+        if len(years) >= 3 and all(yy in R for yy in years[:3]) and R[years[2]]["value"]["amount"] > 0:
+            g = _pct(R[years[0]]["value"]["amount"], R[years[2]]["value"]["amount"])
+            if g is not None:
+                sig.append(f"revenue {g:+.0f}% over {years[2]}–{years[0]}")
+                sig_sup += [R[years[0]], R[years[2]]]
+    if sig:
+        say("signals", f"Key figures ({years[0]}, computed from the filed accounts): " + "; ".join(sig) + ".", *sig_sup)
+
+    today = datetime.now(timezone.utc).date()
+    hist, hist_sup = [], []
+    if len(years) >= 2:
+        y0, y1 = years[0], years[1]
+        moves = []
+        for label, ser in (("revenue", R), ("operating result", OP), ("net result", NP), ("equity", EQ)):
+            if y0 in ser and y1 in ser:
+                a, b = ser[y0]["value"]["amount"], ser[y1]["value"]["amount"]
+                was, now = _money(ser[y1]["value"]), _money(ser[y0]["value"])
+                pc = _pct(a, b)
+                if (a < 0) != (b < 0):
+                    moves.append(f"{label} turned from {was} to {now}")
+                elif a < 0 and b < 0:
+                    if pc is not None and abs(pc) >= 10:
+                        moves.append(f"{'negative ' + label if label == 'equity' else label.replace('result', 'loss')} "
+                                     f"{'narrowed' if a > b else 'widened'} from {was} to {now}")
+                elif pc is not None and abs(pc) >= 10:
+                    moves.append(f"{label} {'rose' if a > b else 'fell'} from {was} to {now}"
+                                 + (f" ({pc:+.0f}%)" if abs(pc) <= 300 else ""))
+                hist_sup += [ser[y0], ser[y1]]
+        if moves:
+            hist.append(f"{y1}→{y0}: " + ", ".join(moves))
+    for c in by.get("former_name", []):
+        v = c["value"]
+        if isinstance(v, dict) and v.get("to") and (_years_ago(v["to"], today) or 99) <= 5:
+            hist.append(f"renamed from {v.get('name')} on {v['to']}")
+            hist_sup.append(c)
+    groups = {}
+    for field, label in ROLE_GROUPS.items():
+        for c in by.get(field, []):
+            if c.get("effective_date") and (_years_ago(c["effective_date"], today) or 99) <= 2 and isinstance(c["value"], dict):
+                g = groups.setdefault(label, {"date": c["effective_date"], "claims": []})
+                g["date"] = max(g["date"], c["effective_date"])
+                g["claims"].append(c)
+    for label, g in sorted(groups.items(), key=lambda kv: kv[1]["date"], reverse=True):
+        names = [c["value"].get("name") for c in g["claims"] if c["field"] in ("chief_executive", "board_chair", "auditor",
+                                                                              "accountant", "business_manager")]
+        now = {"CEO": "CEO", "board": "chair"}.get(label, label)
+        hist.append(f"{label} registration last changed on {g['date']}" + (f" (current {now}: {names[0]})" if names else ""))
+        hist_sup += g["claims"][:3]
+    new_wp = [c for c in by.get("registered_workplace", []) if isinstance(c["value"], dict) and c["value"].get("start_date")
+              and (_years_ago(c["value"]["start_date"], today) or 99) <= 2]
+    if new_wp:
+        w = max(new_wp, key=lambda c: c["value"]["start_date"])
+        hist.append(f"{len(new_wp)} workplace{'s' if len(new_wp) != 1 else ''} registered in the last two years"
+                    f" (latest {w['value'].get('name')}, {w['value']['start_date']})")
+        hist_sup += new_wp[:3]
+    vat = one("vat_registration_date")
+    if vat and (_years_ago(vat["value"], today) or 99) <= 2:
+        hist.append(f"VAT-registered on {vat['value']}")
+        hist_sup.append(vat)
+    recent_news = [c for c in by.get("company_news", []) if (_years_ago(c["value"].get("date"), today) or 99) <= 0.25]
+    if recent_news:
+        hist.append(f"{len(recent_news)} news item{'s' if len(recent_news) != 1 else ''} published in the last three months")
+        hist_sup += recent_news[:2]
+    ads = one("active_job_ads")
+    if ads and ads["value"]:
+        hist.append(f"{ads['value']} job ad{'s' if ads['value'] != 1 else ''} open now on arbeidsplassen.nav.no")
+        hist_sup.append(ads)
+    if hist:
+        say("history", "Changes visible in the sources: " + "; ".join(hist[:8]) + ".", *hist_sup)
+
     grp = [c for c in by.get("revenue", []) if c["value"]["scope"] == "group"]
     if grp:
         g = max(grp, key=lambda c: c["value"]["fiscal_year"])
@@ -196,11 +314,18 @@ def attach(env, built):
                    "text": f"No material changes since the previous check on {ref['previous_completed_at'][:10]}."}
     else:
         changed = {"status": "first_observation", "changes": [],
-                   "text": f"First observation ({(env.get('run') or {}).get('completed_at', '')[:10]}); there is no earlier "
-                           "snapshot to compare, so no changes can be reported yet."}
+                   "text": f"First observation ({(env.get('run') or {}).get('completed_at', '')[:10]}), so there is no earlier "
+                           "snapshot of ours to compare."}
+    hist = [s for s in sentences if s.get("topic") == "history"]
+    if hist:
+        # dated changes the sources themselves show (filings, renamings, new roles and workplaces, news, open ads)
+        changed["text"] += " " + hist[0]["text"]
+        changed["evident_changes_sources"] = hist[0]["sources"]
     if not any(s.get("topic") == "changes" for s in sentences):
+        sentences = [s for s in sentences if s.get("topic") != "history"]
         sentences.insert(max(0, len(sentences) - (1 if sentences and sentences[-1].get("topic") == "unknowns" else 0)),
-                         {"topic": "changes", "text": changed["text"], "supporting_claims": [], "sources": []})
+                         {"topic": "changes", "text": changed["text"], "supporting_claims": hist[0]["supporting_claims"] if hist else [],
+                          "sources": hist[0]["sources"] if hist else []})
 
     by_topic = {}
     for s in sentences:
@@ -216,6 +341,7 @@ def attach(env, built):
         "what_it_does": join("identity", "business", "status"),
         "people": join("people"),
         "financials": join("financials"),
+        "key_figures": join("signals"),
         "group_and_locations": join("group", "locations"),
         "online_presence": join("online"),
         "hiring": join("hiring"),

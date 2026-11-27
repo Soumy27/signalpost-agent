@@ -491,6 +491,29 @@ class WebsiteTests(unittest.TestCase):
         website.extract(L, site, dict(CTX, emails=[]))
         self.assertEqual([c["value"]["url"] for c in L.claims if c["field"] == "careers_portal"], ["https://anniogco.teamtailor.com/"])
 
+    def test_synthesis_reports_key_figures_and_changes_visible_in_the_sources(self):
+        from signalpost import summary
+
+        def money(f, y, a, i):
+            return {"id": f"cl-{i}", "field": f, "section": "financials", "availability": "available", "evidence_ids": [],
+                    "value": {"amount": a, "currency": "NOK", "scope": "company", "fiscal_year": y}}
+        claims = [{"id": "cl-1", "field": "legal_name", "section": "identity", "availability": "available", "value": "ANNI&CO AS", "evidence_ids": []},
+                  money("revenue", 2025, 2_000_000, 2), money("revenue", 2024, 1_000_000, 3), money("revenue", 2023, 800_000, 4),
+                  money("operating_profit", 2025, 200_000, 5), money("operating_profit", 2024, -50_000, 6),
+                  money("net_profit", 2025, -10_000, 7), money("net_profit", 2024, -40_000, 8),
+                  money("equity", 2025, 500_000, 9), money("total_assets", 2025, 1_000_000, 10),
+                  {"id": "cl-11", "field": "former_name", "section": "identity", "availability": "available", "evidence_ids": [],
+                   "value": {"name": "ANNI AS", "from": "2015-01-01", "to": "2025-02-01"}}]
+        built = summary.build(claims, {}, [], {"orgnr": ORG})
+        text = " ".join(s["text"] for s in built["sentences"])
+        self.assertIn("operating margin 10%", text)
+        self.assertIn("equity ratio 50%", text)
+        self.assertIn("net loss in each of the last 2 filed years", text)
+        self.assertIn("revenue rose from NOK 1.0 m to NOK 2.0 m (+100%)", text)
+        self.assertIn("operating result turned from NOK -50 k to NOK 200 k", text)
+        self.assertIn("net loss narrowed from NOK -40 k to NOK -10 k", text)
+        self.assertIn("renamed from ANNI AS on 2025-02-01", text)
+
     def test_social_handle_must_match(self):
         self.assertTrue(website._handle_matches("anniogco", website.tokens("ANNI&CO AS"), []))
         self.assertFalse(website._handle_matches("webbyraaet", website.tokens("ANNI&CO AS"), []))

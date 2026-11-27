@@ -82,7 +82,7 @@ An earlier version showed 22 false changes on the same test. They came from run 
 
 ## Coverage and cost (100-company runs)
 
-Submitted smoke run, version 2.3 without a search key (`smoke/run-report.json`): 100/100 envelopes, 7,830 published claims, 1,627 requests (including the job-feed catch-up), 264 s, $0. The immediate refresh run (`smoke/refresh-run-report.json`) reported 0 changes. Section availability: identity, financials, leadership and locations 100 %, verified website 12 %, contact 39 %, group 10 % (all in-group companies), social profiles 5 %, hiring 2 %, dated activity 3 %. These are lower than in version 2.0 by design: the stricter identity rules withhold anything that cannot be tied to the exact company. Typical figures from the validation set:
+Submitted smoke run, version 2.3 without a search key (`smoke/run-report.json`): 100/100 envelopes, 7,842 published claims, 1,627 requests (including the job-feed catch-up), 277 s, $0. The immediate refresh run (`smoke/refresh-run-report.json`) reported 0 changes. Section availability: identity, financials, leadership and locations 100 %, verified website 12 %, contact 39 %, group 10 % (all in-group companies), social profiles 5 %, hiring 2 %, dated activity 3 %. These are lower than in version 2.0 by design: the stricter identity rules withhold anything that cannot be tied to the exact company. Typical figures from the validation set:
 
 | Section | Available |
 |---|---|

@@ -619,7 +619,7 @@ class Crawler:
             if kind in picks and kind not in tried and self.used < self.cap - 1:
                 self.fetch_sub(site, picks[kind], kind)
         if b"wp-content" in resp.body and self.used < self.cap:
-            api = urljoin(resp.final_url, "/wp-json/wp/v2/posts?per_page=10&_fields=date,link,title,categories")
+            api = urljoin(resp.final_url, "/wp-json/wp/v2/posts?per_page=20&_fields=date,link,title,categories")
             try:
                 if self.allowed(api):
                     wr = self.get(api, timeout=8, retries=0)
@@ -1116,12 +1116,12 @@ def extract(L, site, ctx):
                 if d:
                     phones.setdefault(d, (resp, href))
     reg_emails = {x.lower() for x in ctx["emails"]}
-    for e, (resp, href) in sorted(emails.items(), key=lambda kv: (kv[0] not in reg_emails, kv[0]))[:3]:
+    for e, (resp, href) in sorted(emails.items(), key=lambda kv: (kv[0] not in reg_emails, kv[0]))[:5]:
         L.claim("contact", "website_email", e, [ev_text(resp, f"mailto link: {href}", "html_anchor", "a[href^=mailto]")],
                 confidence=conf, key=e)
     reg_phones = {norwegian_phone(x) for x in ctx.get("phones", [])}
     # the registered number first, then in page order (homepage, contact page, ...), not numeric order
-    for ph, (resp, href) in sorted(phones.items(), key=lambda kv: kv[0] not in reg_phones)[:3]:
+    for ph, (resp, href) in sorted(phones.items(), key=lambda kv: kv[0] not in reg_phones)[:5]:
         L.claim("contact", "website_phone", ph, [ev_text(resp, f"tel link: {href}", "html_anchor", "a[href^=tel]")],
                 confidence=conf, key=re.sub(r"\D", "", ph)[-8:])
     for d in orgs:
@@ -1291,9 +1291,10 @@ def extract(L, site, ctx):
         ident[sig] = url
         title = clean_title(v[1])
         if v[3] in ("rss_or_atom_item", "wordpress_rest_api") and not NEWS_PATH.search(fold(u.path) + "/") \
-                and (len(title.split()) < 3 or re.match(r"(velkommen|welcome)\b", fold(title))):
-            # an undated, two-word post ("Laerdal Medical", "Enebolig Søgne") or a welcome post is a project,
-            # product or landing page published through the blog, not an article
+                and (len(title.split()) < 3 or re.match(r"(velkommen|welcome)\b", fold(title))
+                     or re.fullmatch(r"(?:[A-ZÆØÅ][\w'’-]*\.?\s+){1,3}[A-ZÆØÅ][\w'’-]*", title.strip())):
+            # an undated, two-word post ("Laerdal Medical", "Enebolig Søgne"), a welcome post or a post titled
+            # with a person's name ("Rolf Lars Haugen", a staff profile) is a page published through the blog
             continue
         cleaned[url] = (v[0], title, *v[2:])
     items = cleaned
@@ -1308,7 +1309,7 @@ def extract(L, site, ctx):
         L.section("activity", "not_available", "The verified website's post feed contains spam (likely a compromised site); "
                   "no item from it is published.", checked=[final])
     recent = sorted(((k, v) for k, v in items.items() if cutoff <= v[2] <= today), key=lambda kv: kv[1][2], reverse=True)
-    for url, (resp, title, date, method, span) in recent[:10]:
+    for url, (resp, title, date, method, span) in recent[:20]:
         L.claim("activity", "company_news", {"title": " ".join(title.split())[:200], "url": url, "date": date,
                                              "publisher": "company website"},
                 [ev_text(resp, span, method)], confidence=min(conf, 0.9), key=url, effective_date=date)

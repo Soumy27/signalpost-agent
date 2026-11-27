@@ -1,8 +1,8 @@
 {
   "run_id": "smoke-v2.3-001",
   "agent_version": "2.3.0",
-  "started_at": "2026-11-27T18:29:08Z",
-  "completed_at": "2026-11-27T18:33:32Z",
+  "started_at": "2026-11-27T19:10:27Z",
+  "completed_at": "2026-11-27T19:15:04Z",
   "expected_count": 100,
   "emitted_envelopes": 100,
   "states": {
@@ -50,10 +50,10 @@
       "failed": 1
     }
   },
-  "published_claims": 7830,
+  "published_claims": 7842,
   "claims_by_section": {
     "identity": 2414,
-    "contact": 85,
+    "contact": 87,
     "leadership": 459,
     "locations": 218,
     "financials": 4562,
@@ -61,19 +61,19 @@
     "social_profiles": 6,
     "jobs": 17,
     "group": 28,
-    "activity": 18
+    "activity": 28
   },
   "changes_detected": 0,
   "operations": {
     "requests": 1627,
     "request_budget": 3000,
     "time_budget_minutes": 45,
-    "bytes": 35861285,
-    "runtime_seconds": 264.1,
-    "p50_request_ms": 1318,
-    "p95_request_ms": 1844,
-    "p50_company_ms": 9608,
-    "p95_company_ms": 31779,
+    "bytes": 35877344,
+    "runtime_seconds": 277.3,
+    "p50_request_ms": 1703,
+    "p95_request_ms": 1852,
+    "p50_company_ms": 8550,
+    "p95_company_ms": 30140,
     "third_party_cost_usd": 0.0,
     "cost_per_company_usd": 0.0
   },
@@ -84,10 +84,10 @@
   "job_feed": {
     "pages": 26,
     "status": "complete",
-    "synced_until": "2026-11-27T18:48:57.161411+01:00",
-    "active_ads": 9696,
+    "synced_until": "2026-11-27T19:30:23.35006+01:00",
+    "active_ads": 9697,
     "details_fetched": 900,
-    "ads_without_orgnr": 3904
+    "ads_without_orgnr": 3905
   },
   "validation": {
     "passed": true,
