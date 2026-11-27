@@ -12,4 +12,4 @@ signalpost = "signalpost.__main__:main"
 packages = ["signalpost"]
 
 [tool.setuptools.package-data]
-signalpost = ["data/*.jsonl.gz", "data/*.json"]
+signalpost = ["data/*.jsonl.gz", "data/*.json", "data/*.html"]

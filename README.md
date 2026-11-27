@@ -81,7 +81,13 @@ The review found news items that were about, contact or product pages, and 8 fac
 - **Synthesis:** two new parts.
   - *Key figures*: operating and net margin, equity ratio or negative equity, consecutive losses, and growth over the filed years. They are computed from the filed accounts and cited.
   - *What changed*: on a first run this now reports the changes the sources themselves date. Examples are year-over-year moves in revenue, result and equity ("operating result turned from NOK -6.9 m to NOK 18.8 m"), renamings, the date each leadership role group last changed, new workplaces, VAT registration, recent news and open job ads.
-- **Viewer:**
+- **Viewer, redesigned for find, compare and verify.** It is a self-contained page in `signalpost/data/viewer.html` that every run writes next to its envelopes.
+  - Every citation and every "How we know" opens a source drawer with the full evidence trail: source, URL, retrieval time, reporting period, the exact field or text the value was read from, the extraction method and the content fingerprint. The drawer has *Open the source* and *Copy citation*, and becomes a bottom sheet on a phone.
+  - A pinned section nav highlights the section you are reading and jumps between Summary, Key figures, Accounts, What changed, each section, Unknowns and Sources.
+  - Profiles have a revenue chart by year with the latest year marked, and a coverage strip shows which of the ten sections were found, both in the list and in comparisons.
+  - Compare highlights the highest figure in each row and draws revenue to scale. The table view sorts by any column.
+  - Search also matches partial org. nos. Arrow keys move through the list, and `/` focuses search.
+  - Smooth scrolling (Lenis) is off for reduced motion. Short, transform-only motion is used only where it shows where something came from.
   - On desktop it opens on the most complete profile rather than an empty pane.
   - A coverage overview turns each count (verified website, hiring, news, social, changed, not found) into a one-click filter.
   - Every profile has *Add to compare* and *Compare with…*, with companies in the same industry listed first.
