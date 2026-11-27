@@ -102,6 +102,10 @@ The review found news items that were about, contact or product pages, and 8 fac
 - **Addresses printed on the company's own pages** (footer, contact page): street, number, postcode and place, also split over two blocks, are published as `website_location`.
   - P.O. boxes, equipment models ("Volvo FH 540, 2014 Modell") and sentence text in front of a street are rejected.
   - One address is kept per street number and postcode.
+- **Address corroboration bug fixed:** a registered street name longer than 20 characters was cut mid-word and could never match ("Ingvald Ludvigsens gate 21A"). The whole street name and number now match, a missing house letter is allowed ("21" for "21A"), and a different letter is not ("21 B").
+- **Certificate fallback:** a site whose HTTPS certificate is for another name (common on shared hosting) is read once over plain HTTP. It must still pass the same identity gate.
+- **More domain guesses:** "brdr" for "Brødrene", ø/å/æ spelled oe/aa/ae, and the name without its trade words ("lindov.no" for Advokatfirma Lindov AS). The full name must still be on the site.
+- **Press releases and newsrooms** (`/press-releases/`, `/newsroom/`, stock-exchange releases) count as news sections; their listing pages do not.
 - **Social handles:** a handle may leave out a trade word of the legal name ("horghagen.as" for Rørleggerfirma K Horghagen AS), but every distinctive word must be in it, so a group brand's account ("drdropin" for Dr.Dropin BHT AS) is still rejected.
 
 ## What changed in version 2.2

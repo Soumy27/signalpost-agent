@@ -550,6 +550,30 @@ class WebsiteTests(unittest.TestCase):
         self.assertEqual(a('<p>Universitetsgata 2, 0164 Oslo Norge</p>'), ["Universitetsgata 2, 0164 Oslo"])
         self.assertEqual(a('<p>John G. Mattesons vei 11, 0687 Oslo</p>'), ["John G. Mattesons vei 11, 0687 Oslo"])
 
+    def test_long_street_names_corroborate_and_house_letters_are_checked(self):
+        """A street name longer than 20 characters used to be cut mid-word and never matched."""
+        ctx = dict(CTX, name="SAGA REGNSKAP DRAMMEN AS", phones=[], emails=[], people=[], addresses=[],
+                   address={"adresse": ["Ingvald Ludvigsens gate 21A"], "postnummer": "3027", "poststed": "DRAMMEN"})
+        cr = website.Crawler(FakeClient({}), ctx, 4)
+        self.assertEqual(cr.corroboration("Saga Regnskap Drammen · Ingvald Ludvigsens gate 21, 3027 Drammen", strict=True),
+                         "registered street address and postcode")
+        self.assertIsNone(cr.corroboration("Ingvald Ludvigsens gate 21 B, 3027 Drammen", strict=True))
+        self.assertIsNone(cr.corroboration("Ingvald Ludvigsens gate 210, 3027 Drammen", strict=True))
+
+    def test_certificate_failure_falls_back_to_http(self):
+        page = "<title>Kristiansand Varebilsenter</title><p>" + "Varebiler og service. " * 6 + "Org.nr 997 874 234</p>"
+
+        class SslClient(FakeClient):
+            def get(self, url, **kw):
+                if url.startswith("https://kristiansand"):
+                    raise OSError("<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch>")
+                return super().get(url, **kw)
+        ctx = dict(CTX, name="KRISTIANSAND VAREBILSENTER AS")
+        with mock.patch.object(website, "resolves", return_value=True):
+            cr = website.Crawler(SslClient({"http://kristiansand-varebilsenter.no": (200, page)}), ctx, 20)
+            s = cr.try_site("https://kristiansand-varebilsenter.no", "name_guess")
+        self.assertEqual((s.score, s.verification), (1.0, "orgnr_on_site"))
+
     def test_social_handle_must_match(self):
         self.assertTrue(website._handle_matches("anniogco", website.tokens("ANNI&CO AS"), []))
         self.assertFalse(website._handle_matches("webbyraaet", website.tokens("ANNI&CO AS"), []))

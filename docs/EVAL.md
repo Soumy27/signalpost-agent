@@ -42,6 +42,8 @@ On the audit set the new rules removed 147 of 342 news items. A hand check of th
 - printed website addresses: 25 → 95 facts, and companies with one from 22 to 66;
 - every person and address was read by hand, and the wrong ones found are in the table above.
 
+A re-run of the 500-company audit set after the address-corroboration fix verified two more sites that had been withheld: *Saga Regnskap Drammen AS* and *Trucksenter AS*. Testing the extra domain guesses on the 142 audit companies with no registered website and no verified site found one more: `lindov.no`, *Advokatfirma Lindov AS*. Without a search API, free discovery is close to its ceiling.
+
 The validation set found five more cases, all fixed before the final runs and listed in the table: cracked-software spam, a foreign-language group site, a parent's and a sister company's social account, and ATS vendor links.
 
 ## Round 2 (after the 13 November scored run)
@@ -89,7 +91,7 @@ An earlier version showed 22 false changes on the same test. They came from run 
 
 ## Coverage and cost (100-company runs)
 
-Submitted smoke run, version 2.3 without a search key (`smoke/run-report.json`): 100/100 envelopes, 7,860 published claims, 1,627 requests (including the job-feed catch-up), 279 s, $0. The immediate refresh run (`smoke/refresh-run-report.json`) reported 0 changes. Section availability: identity, financials, leadership and locations 100 %, verified website 12 %, contact 39 %, group 10 % (all in-group companies), social profiles 5 %, hiring 2 %, dated activity 3 %. These are lower than in version 2.0 by design: the stricter identity rules withhold anything that cannot be tied to the exact company. Typical figures from the validation set:
+Submitted smoke run, version 2.3 without a search key (`smoke/run-report.json`): 100/100 envelopes, 7,860 published claims, 1,638 requests (including the job-feed catch-up), 476 s (a few slow sites in that run), $0. The refresh run took 216 s. The immediate refresh run (`smoke/refresh-run-report.json`) reported 0 changes. Section availability: identity, financials, leadership and locations 100 %, verified website 12 %, contact 39 %, group 10 % (all in-group companies), social profiles 5 %, hiring 2 %, dated activity 3 %. These are lower than in version 2.0 by design: the stricter identity rules withhold anything that cannot be tied to the exact company. Typical figures from the validation set:
 
 | Section | Available |
 |---|---|

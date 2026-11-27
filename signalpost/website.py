@@ -183,13 +183,27 @@ def name_domains(legal_name):
         variants.append(core[0] + core[1])
     if re.search(r"\b(as|asa)\s*$", raw.strip()) and variants and len(variants[0]) >= 4:
         variants.append(variants[0] + "as")  # e.g. "Veseth AS" -> vesethas.no
+    extra = []
+    # Norwegian spellings of a name in a domain: "Brødrene" as "brdr", ø/å/æ as oe/aa/ae
+    if variants:
+        brdr = re.sub(r"^brodrene", "brdr", variants[0])
+        if brdr != variants[0]:
+            extra += [brdr, re.sub(r"^brdr", "brdr-", brdr)]
+        lat = (legal_name or "").lower().translate(str.maketrans({"ø": "oe", "å": "aa", "æ": "ae"}))
+        lat_t = [w for w in re.findall(r"[a-z0-9]+", fold(lat)) if w not in ("as", "asa", "ans", "da", "sa", "nuf", "enk")]
+        if lat_t and "".join(lat_t) != variants[0]:
+            extra.append("".join(lat_t))
+    # the name without its trade words ("Rørleggerfirma K Horghagen AS" -> horghagen), when what is left is distinctive
+    dist = [w for w in core if w not in TRADE_WORDS and len(w) > 1]
+    if dist and len(dist) < len(core) and len("".join(dist)) >= 6:
+        extra.append("".join(dist))
     out = []
-    for v in dict.fromkeys(variants):
+    for v in dict.fromkeys(variants[:5] + extra + variants[5:]):
         if len(v.replace("-", "")) >= 5 and not all(w in GENERIC for w in v.split("-")):
             out.append(f"https://{v}.no")
     if variants and len(variants[0]) >= 6:
         out.append(f"https://{variants[0]}.com")
-    return out[:6]
+    return list(dict.fromkeys(out))[:8]
 
 
 def resolves(host):
@@ -388,7 +402,19 @@ class Crawler:
     def fetch_html(self, url, timeout=10):
         if not self.allowed(url):
             return "blocked", None
-        r = self.get(url, timeout=timeout, retries=0, accept="text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
+        try:
+            r = self.get(url, timeout=timeout, retries=0, accept="text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
+        except BudgetExceeded:
+            raise
+        except Exception as e:
+            # a small site on shared hosting often has a certificate for another name but serves its own
+            # page over plain http; only a certificate failure falls back, never a DNS or connection error
+            if not (url.startswith("https://") and re.search(r"CERTIFICATE_VERIFY_FAILED|certificate verify failed|Hostname mismatch", str(e))):
+                raise
+            url = "http://" + url[len("https://"):]
+            if not self.allowed(url):
+                return "blocked", None
+            r = self.get(url, timeout=timeout, retries=0, accept="text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
         if r.status == 429 and self.used < self.cap:  # rate-limited: wait politely, retry once
             try:
                 wait = float(r.headers.get("Retry-After") or r.headers.get("retry-after") or 3)
@@ -515,10 +541,21 @@ class Crawler:
         if addr.get("adresse") and addr.get("postnummer"):
             addrs.insert(0, (addr["adresse"][0], addr["postnummer"]))
         for street_raw, postnr in addrs:
-            street = fold(street_raw or "")
-            if postnr and len(street) > 4 and not re.match(r"(postboks|pb\b|boks)", street) \
-                    and re.search(r"(?<!\d)" + re.escape(postnr) + r"(?!\d)", hay) \
-                    and re.search(r"\b" + re.escape(street[:20].strip()) + r"\b", ft):
+            street = fold(street_raw or "").strip()
+            if not postnr or len(street) <= 4 or re.match(r"(postboks|pb\b|boks)", street) \
+                    or not re.search(r"(?<!\d)" + re.escape(postnr) + r"(?!\d)", hay):
+                continue
+            # the whole street name and its number; a house letter may be left out ("21" for "21A")
+            sm = re.fullmatch(r"(.*?)\s*(\d{1,4})\s*([a-z]?)", street)
+            if sm and sm.group(1):
+                name_pat = r"[\s.]*".join(re.escape(w) for w in sm.group(1).split())
+                letter = sm.group(3)
+                # "21" or "21A" for a registered 21A, never "21 B"; any letter for a registered plain 21
+                pat = r"\b" + name_pat + r"\s*" + sm.group(2) + (r"(?:\s?" + letter + r")?(?![\da-z])(?!\s[a-z]\b)" if letter
+                                                                    else r"(?:\s?[a-z])?(?![\da-z])")
+            else:
+                pat = r"\b" + re.escape(street) + r"\b"
+            if re.search(pat, ft):
                 return "registered street address and postcode"
         for e in self.ctx.get("emails", []):
             if e and re.search(r"(?<![\w.])" + re.escape(e.lower()) + r"(?![\w])", hay.lower()):
@@ -1027,7 +1064,9 @@ DATE_RE = re.compile(r"(?<!\d)(\d{1,2})\.\s?(\d{1,2})\.\s?(20\d{2})(?!\d)|(?<!\d
                      r"(?<!\d)(\d{1,2})\.?\s+(" + "|".join(sorted(MONTHS, key=len, reverse=True)) + r")\.?,?\s+(20\d{2})(?!\d)", re.I)
 
 
-NEWS_PATH = re.compile(r"/(nyhet\w*|news|aktuelt|blogg?|artikler|artikkel|article|post|presse\w*|media|20\d\d)/", re.I)
+NEWS_PATH = re.compile(r"/(nyhet\w*|news|newsroom|nyhetsrom|aktuelt|blogg?|artikler|artikkel|articles?|post|posts|presse\w*|"
+                       r"press|press-releases?|pressreleases?|stock-exchange-releases?|bors-?meldinger|borsmeldinger|"
+                       r"investor-news|media|20\d\d)/", re.I)
 # a path segment that marks a page as something other than a news article (about, contact, people, jobs,
 # products, shop, services, projects, events, legal); such a page is never published as company news
 _PAGE_STRONG = (r"kontakt|contact|om-oss|omoss|om_oss|about|hvem-er-vi|who-we-are|personvern|privacy|cookies?|vilkar|terms|"
@@ -1075,7 +1114,8 @@ def news_url_ok(url, strict=True):
     if not path.strip("/") or NOT_NEWS.search(path.rstrip("/")):
         return False
     slug = path.rstrip("/").rsplit("/", 1)[-1]
-    if re.fullmatch(r"(\w*nyhet\w*|news\w*|aktuelt|\w*blogg?|artikler|presse\w*|media|arkiv|archive|page|side|\d{1,4})", slug):
+    if re.fullmatch(r"(\w*nyhet\w*|news\w*|aktuelt|\w*blogg?|artikler|articles?|presse\w*|press|press-releases?|"
+                    r"stock-exchange-releases?|nyhetsrom|media|arkiv|archive|page|side|\d{1,4})", slug):
         return False  # a news section, archive or pagination page lists articles; it is not one
     if re.search(r"\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|gif|zip)$", path):
         return False  # a document or image, not an article page
