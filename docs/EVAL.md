@@ -8,6 +8,35 @@ All sets are random samples from Builderr's public universe (`signalpost-company
 | validation | 99 | precision audit and refresh false-change test, run once per change |
 | smoke | 2026 | the submitted 100-company smoke test (`smoke/`) |
 
+## Round 3 (after the 27 November review)
+
+Builderr's 500-company run of version 2.2 scored 68.79, ranking 2nd of 110 (recall 35.22, evidence 26.41, synthesis 5.76, UX 1.40). It did not qualify because of fact recall (30%), precision (92.0%) and 8 wrong-company facts. The review noted that 28 news items were about, contact or product pages.
+
+Two new hand-audited sets, neither used before:
+
+| Set | Seed | Companies | Use |
+|---|---|---|---|
+| audit | 1127 | 300 with a registered website, plus 200 with at least 5 employees and none | finding the causes |
+| validation | 2711 | 200 with a registered website | checking the fixes on unseen companies |
+
+The audit set reached a verified website for 215 of 500 companies (43%), the same rate as Builderr's run. Every website-derived claim was read by hand. Causes found, with the fix for each (all have regression tests):
+
+| Finding | Example | Fix |
+|---|---|---|
+| about/contact pages as news | a theme wraps `/om-oss/` in `<article>` with a date; Yoast marks `/kontakt/` as `Article` | article markup is read only from the homepage and news pages; a page's own Article markup never makes it news; about, contact, people, careers, product, shop, service, project, event, author and legal paths are never news |
+| products and projects as news | WordPress "posts" such as *Beitepusser*, *Laerdal Medical*; a WooCommerce product feed | posts whose categories are products, projects, services or pages are dropped; undated two-word posts and welcome posts are not articles; product feeds are not read |
+| listings and duplicates | `/blogg/`, `/fagblogg/`, `/page/2`; the same post with `?utm_source=rss` or `http`/`https` | listing, archive and pagination pages are not articles; one article is one item |
+| group site content | *Mondelez Norge AS* → `mondelezinternational.com`; *Tieto Norway AS* → `tieto.com`; *Koho Sales AS* → `kohosales.com` (Finnish) | a registered global site that names only the group, or is in a foreign language, publishes only the labelled link |
+| sister companies on one site | `oasenskole.no` carries every school's org. no.; one school got another school's job ads and address | a site showing other companies' org. nos. publishes only the labelled link |
+| chain location page | *Nemus Drammen AS* → `nemus.no/klinikk/nemus-drammen/` received the chain's news about another clinic | a page deep inside a domain that lacks the full name publishes only its link |
+| another entity as brand | *VSK Regnskap AS* got the brand "VSK Fiskeredskaper AS"; "Your Site Title (Copy)" | brands naming a different legal entity, and template placeholders, are rejected |
+| parent or sister social accounts | `instagram.com/prido_ab` for Prido Norway AS; `linkedin.com/company/miliarium-bolig-as` for Miliarium Holding AS | handles with a foreign company form, or naming another `-as` entity, are rejected |
+| job board and vendor links | a shared board's ads; `www.teamtailor.com` and an ATS dashboard as "careers portal" | portal ads only from the company's own portal page; vendor home pages and dashboards are not portals |
+| portal contacts | phones on a linked recruitment portal | website contacts only from the company's own domain; JSON-LD e-mails only on that domain |
+| hacked site | `logoz.no` posting cracked-software titles | cracked-software and piracy terms mark the site as compromised, and none of its posts are published |
+
+On the audit set the new rules removed 147 of 342 news items. A hand check of the removed items found real articles only on sites that are now labelled group, shared or chain sites. The kept items are dated articles, press releases and blog posts. The validation set found five more cases, all fixed before the final runs and listed in the table: cracked-software spam, a foreign-language group site, a parent's and a sister company's social account, and ATS vendor links.
+
 ## Round 2 (after the 13 November scored run)
 
 Builderr's 500-company run of the first submission scored 41.06 (recall 17.86, evidence 22.60, synthesis 0.00, UX 0.60). 46 of 61 checked claims were correct; 15 were about a different company. Changes made in response:
@@ -53,7 +82,7 @@ An earlier version showed 22 false changes on the same test. They came from run 
 
 ## Coverage and cost (100-company runs)
 
-Submitted smoke run, version 2.2 without a search key (`smoke/run-report.json`): 100/100 envelopes, 7,819 published claims, 750 requests, 347 s, $0. The immediate refresh run (`smoke/refresh-run-report.json`) reported 0 changes. Section availability: identity, financials, leadership and locations 100 %, verified website 12 %, contact 39 %, group 10 % (all in-group companies), social profiles 5 %, hiring 2 %, dated activity 3 %. These are lower than in version 2.0 by design: the stricter identity rules withhold anything that cannot be tied to the exact company. Typical figures from the validation set:
+Submitted smoke run, version 2.3 without a search key (`smoke/run-report.json`): 100/100 envelopes, 7,830 published claims, 1,627 requests (including the job-feed catch-up), 264 s, $0. The immediate refresh run (`smoke/refresh-run-report.json`) reported 0 changes. Section availability: identity, financials, leadership and locations 100 %, verified website 12 %, contact 39 %, group 10 % (all in-group companies), social profiles 5 %, hiring 2 %, dated activity 3 %. These are lower than in version 2.0 by design: the stricter identity rules withhold anything that cannot be tied to the exact company. Typical figures from the validation set:
 
 | Section | Available |
 |---|---|

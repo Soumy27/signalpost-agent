@@ -1,8 +1,8 @@
 {
-  "run_id": "smoke-v2.2-001",
-  "agent_version": "2.2.0",
-  "started_at": "2026-11-14T07:21:09Z",
-  "completed_at": "2026-11-14T07:26:56Z",
+  "run_id": "smoke-v2.3-001",
+  "agent_version": "2.3.0",
+  "started_at": "2026-11-27T18:29:08Z",
+  "completed_at": "2026-11-27T18:33:32Z",
   "expected_count": 100,
   "emitted_envelopes": 100,
   "states": {
@@ -41,8 +41,8 @@
       "not_available": 61
     },
     "jobs": {
-      "not_available": 98,
-      "available": 2
+      "not_available": 96,
+      "available": 4
     },
     "activity": {
       "not_available": 96,
@@ -50,30 +50,30 @@
       "failed": 1
     }
   },
-  "published_claims": 7819,
+  "published_claims": 7830,
   "claims_by_section": {
-    "identity": 2413,
-    "contact": 81,
-    "leadership": 460,
+    "identity": 2414,
+    "contact": 85,
+    "leadership": 459,
     "locations": 218,
     "financials": 4562,
     "website": 23,
-    "social_profiles": 7,
-    "jobs": 9,
+    "social_profiles": 6,
+    "jobs": 17,
     "group": 28,
     "activity": 18
   },
   "changes_detected": 0,
   "operations": {
-    "requests": 750,
+    "requests": 1627,
     "request_budget": 3000,
     "time_budget_minutes": 45,
-    "bytes": 16350744,
-    "runtime_seconds": 347.3,
-    "p50_request_ms": 1310,
-    "p95_request_ms": 5118,
-    "p50_company_ms": 20009,
-    "p95_company_ms": 75733,
+    "bytes": 35861285,
+    "runtime_seconds": 264.1,
+    "p50_request_ms": 1318,
+    "p95_request_ms": 1844,
+    "p50_company_ms": 9608,
+    "p95_company_ms": 31779,
     "third_party_cost_usd": 0.0,
     "cost_per_company_usd": 0.0
   },
@@ -82,12 +82,12 @@
     "note": "no search key set; free sources only"
   },
   "job_feed": {
-    "pages": 1,
+    "pages": 26,
     "status": "complete",
-    "synced_until": "2026-11-14T08:16:52.891664+01:00",
-    "active_ads": 9844,
-    "details_fetched": 6,
-    "ads_without_orgnr": 0
+    "synced_until": "2026-11-27T18:48:57.161411+01:00",
+    "active_ads": 9696,
+    "details_fetched": 900,
+    "ads_without_orgnr": 3904
   },
   "validation": {
     "passed": true,

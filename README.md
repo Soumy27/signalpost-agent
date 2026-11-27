@@ -62,6 +62,23 @@ To refresh, run the same command again with the same `--out` (or `--state`). The
 
 [`smoke/`](smoke/) holds the 100-company smoke test. The companies were sampled at random from Builderr's public universe (`smoke/smoke-companies.jsonl`, seed 2026). See `smoke/run-report.json` (first run) and `smoke/refresh-run-report.json` (an immediate re-run, which must report zero false changes). The same results are published as the live viewer linked above.
 
+## What changed in version 2.3 (after the 27 November review)
+
+The review found news items that were about, contact or product pages, and 8 facts on the wrong company. Each cause found in a 500-company hand audit is fixed and has a regression test (see [docs/EVAL.md](docs/EVAL.md)).
+
+- **News means a real article with a publish date.** These are never published as news:
+  - about, contact, people, careers, product, shop, category, service, project, event, author and legal pages;
+  - news listings, archives and pagination pages;
+  - documents and images;
+  - WordPress or RSS posts whose categories mark them as products, projects, services or pages.
+  Article markup is read only from the homepage and news pages, and a page's own `Article` markup never makes that page news. A link that differs only by tracking parameters (`utm_*`) is the same article.
+- **Group sites:** when the register lists a group's global site (for example *Mondelez Norge AS* → `mondelezinternational.com`), only the labelled link is published, not the group's news, social accounts or contacts.
+- **Shared sites:** the same applies when a site shows other companies' org. nos., such as a school chain site that lists every school.
+- **Chain location pages:** the same applies when a company's page is a sub-page of a chain's domain (`nemus.no/klinikk/nemus-drammen`).
+- **Job boards:** ads from a linked recruitment portal are published only when the portal page is the company's own, not a shared job board.
+- **Contacts:** website phones and e-mails come only from pages on the company's own domain, and JSON-LD e-mails must be on that domain.
+- **Brands:** a brand that names a different legal entity ("VSK Fiskeredskaper AS" on VSK Regnskap AS's site) or is a template placeholder ("Your Site Title", "Default …") is rejected.
+
 ## What changed in version 2.2
 
 - **Optional search discovery** (above), off unless a key is supplied, gated exactly like a guessed domain.

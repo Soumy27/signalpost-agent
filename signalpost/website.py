@@ -348,6 +348,8 @@ class SiteResult:
         self.http_status = None
         self.error = None
         self.proof = None        # (resp, span, method)
+        self.group_site = False  # the register lists it, but it names the group, not this entity
+        self.shared_site = False  # the site also carries other companies' organisation numbers
 
 
 class Crawler:
@@ -410,6 +412,9 @@ class Crawler:
             return 0.2, "directory_or_multi_company_page", None
         m = orgnr_mod.pattern(orgnr).search(text)
         if m:
+            # several companies' numbers on one site (a school chain, a group footer): the site is shared,
+            # so its jobs, posts and accounts cannot be attributed to this one company
+            site.shared_site = site.shared_site or bool(self.other_orgnrs(text))
             return 1.0, "orgnr_on_site", (resp, snippet(text, m), "orgnr_regex_visible_text")
         m = orgnr_mod.pattern(orgnr).search(html)
         if m:
@@ -462,6 +467,19 @@ class Crawler:
                 return 0.85, "name_only_needs_corroboration", None
             span = next((p for p in identity_parts if p and core <= set(identity_tokens(p))), page.title)
             proof = (resp, f"identity text: {span[:160]}" + (f"; corroborated by {corro}" if corro else ""), "legal_name_tokens")
+            lang = (re.search(r"<html[^>]*\blang=[\"']?([a-z]{2})", html[:3000], re.I) or [None, ""])[1].lower()
+            if site.origin in ("registry", "previously_verified") and not host_of(resp.final_url).endswith(".no") \
+                    and lang in ("fi", "sv", "da", "de", "nl", "fr", "pl", "es", "it", "et", "lt", "lv", "pt", "cs"):
+                # a foreign-language site on a non-Norwegian domain (kohosales.com in Finnish for Koho Sales AS)
+                # is the foreign parent's, even though the register lists it
+                site.group_site = True
+            if core != set(self.core):
+                # matched only without the country qualifier ("Mondelez Norge AS" on mondelezinternational.com):
+                # unless the page names the Norwegian entity itself, this is the group's site
+                full = r"\b" + r"\W+".join(re.escape(t) for t in self.core) + r"\b"
+                # a .no site under the brand is the Norwegian company's own; a global domain is the group's
+                site.group_site = site.group_site or not host_of(resp.final_url).endswith(".no") and not any(re.search(full, " ".join(identity_tokens(x)))
+                                          for x in identity_parts + [text[:20000]] if x)
             return 0.95, "legal_name_on_site", proof
         overlap = core & set(identity_tokens(" ".join(identity_parts) + " " + text[:3000]))
         if len(overlap) / len(core) >= 0.5:
@@ -601,12 +619,25 @@ class Crawler:
             if kind in picks and kind not in tried and self.used < self.cap - 1:
                 self.fetch_sub(site, picks[kind], kind)
         if b"wp-content" in resp.body and self.used < self.cap:
-            api = urljoin(resp.final_url, "/wp-json/wp/v2/posts?per_page=10&_fields=date,link,title")
+            api = urljoin(resp.final_url, "/wp-json/wp/v2/posts?per_page=10&_fields=date,link,title,categories")
             try:
                 if self.allowed(api):
                     wr = self.get(api, timeout=8, retries=0)
                     if wr.status == 200 and wr.body[:1] == b"[":
                         site.pages.append(("wp_posts", wr, None))
+                        # category names tell a news post from a product, project or service "post"
+                        try:
+                            ids = sorted({c for post in json.loads(wr.body.decode("utf-8")) if isinstance(post, dict)
+                                          for c in (post.get("categories") or []) if isinstance(c, int)})
+                        except ValueError:
+                            ids = []
+                        if ids and self.used < self.cap:
+                            capi = urljoin(resp.final_url, "/wp-json/wp/v2/categories?per_page=100&_fields=id,name,slug&include="
+                                           + ",".join(map(str, ids[:50])))
+                            if self.allowed(capi):
+                                cr = self.get(capi, timeout=8, retries=0)
+                                if cr.status == 200 and cr.body[:1] == b"[":
+                                    site.pages.append(("wp_categories", cr, None))
             except BudgetExceeded:
                 pass
             except Exception:
@@ -624,7 +655,9 @@ class Crawler:
                 pass
             except Exception:
                 pass
-        feeds = [f for f in dict.fromkeys(page.feeds) if "comment" not in f.lower()]
+        # a shop's product feed (WooCommerce "post_type=product", Shopify collections) lists products, not news
+        feeds = [f for f in dict.fromkeys(page.feeds) if "comment" not in f.lower()
+                 and not re.search(r"product|produkt|collections|post_type=(?!post\b)|/shop|/butikk|/vare", f.lower())]
         if feeds and self.used < self.cap:
             try:
                 if self.allowed(feeds[0]):
@@ -778,10 +811,20 @@ VENDOR_HANDLES = {
 }
 
 
+FOREIGN_FORMS = {"ab", "oy", "oyj", "aps", "gmbh", "bv", "nv", "inc", "llc", "ltd", "plc", "srl", "sarl", "spa", "sl", "kft", "sro"}
+
+
 def _handle_matches(handle, name_tokens_list, brand_tokens):
     hc = fold(handle).replace("-", "").replace("_", "").replace(".", "")
     if not hc or hc in VENDOR_HANDLES or any(hc.startswith(v) and len(v) >= 6 for v in VENDOR_HANDLES):
         return False
+    parts = [t for t in re.split(r"[-_.]+", fold(handle)) if t]
+    if len(parts) >= 2 and parts[-1] in FOREIGN_FORMS and parts[-1] not in name_tokens_list:
+        return False  # the foreign parent's account ("prido_ab" for Prido Norway AS)
+    if len(parts) >= 3 and parts[-1] in ("as", "asa"):
+        known = set(name_tokens_list) | set(brand_tokens) | GEO_WORDS
+        if any(t not in known and not t.isdigit() for t in parts[:-1]):
+            return False  # names another legal entity ("miliarium-bolig-as" for Miliarium Holding AS)
     for toks in (name_tokens_list, brand_tokens):
         if toks and "".join(toks) and "".join(toks) in hc:
             return True
@@ -818,12 +861,66 @@ DATE_RE = re.compile(r"(?<!\d)(\d{1,2})\.\s?(\d{1,2})\.\s?(20\d{2})(?!\d)|(?<!\d
 
 
 NEWS_PATH = re.compile(r"/(nyhet\w*|news|aktuelt|blogg?|artikler|artikkel|article|post|presse\w*|media|20\d\d)/", re.I)
-PLACEHOLDER = re.compile(r"(testinnlegg|test ?post|hello world|hei verden|sample|eksempel|lorem ipsum|untitled|uten tittel|"
-                         r"\bnr\.? ?\d+$|^\W*$)", re.I)
+# a path segment that marks a page as something other than a news article (about, contact, people, jobs,
+# products, shop, services, projects, events, legal); such a page is never published as company news
+_PAGE_STRONG = (r"kontakt|contact|om-oss|omoss|om_oss|about|hvem-er-vi|who-we-are|personvern|privacy|cookies?|vilkar|terms|"
+                r"handlekurv|cart|checkout|kasse|min-side|my-account|login|logg-inn|jobb|jobbe|karriere|career|careers|"
+                r"ledige-stillinger|kurs|arrangement|arrangementer|events?|produkter|tjenester|author|authors|skribent|skribenter|"
+                r"forfatter|forfattere|profil|profile|tag|kategori|category")
+_PAGE_SECTION = (r"historie|var-historie|karriere|ledige-stillinger|stilling\w*|jobb\w*|career\w*|jobs?|vacanc\w*|rekruttering|"
+                 r"ansatte|medarbeidere|team|people|ledelse|leadership|management|styret|board|"
+                 r"avdeling\w*|kontor\w*|locations?|offices?|finn-oss|find-us|butikk\w*|nettbutikk|shop|store|stores|"
+                 r"produkt\w*|products?|vare|varer|kategori\w*|categor\w*|collections?|tag|tags|merke|brands?|"
+                 r"tjeneste\w*|services?|losninger|solutions?|prosjekt\w*|projects?|referanser|references?|cases?|portfolio|"
+                 r"meny|menu|priser|prices?|pricing|booking|bestill\w*|kurs|courses?|arrangement\w*|events?|kalender|calendar|"
+                 r"faq|galleri|gallery")
+# a path segment that marks a page as something other than a news article (about, contact, people, jobs,
+# products, shop, services, projects, events, legal); such a page is never published as company news
+NOT_NEWS = re.compile(r"/(?:(?:" + _PAGE_STRONG + r")(?:-[a-z0-9]+){0,3}|(?:(?:vare|var|our|alle|all)-)?(?:" + _PAGE_SECTION + r"))(?=/|$)", re.I)
+
+
+NEWS_CATEGORY = re.compile(r"\b(nyhet\w*|news|aktuelt|blogg?|artikler|artikkel|articles?|presse\w*|media|uncategori[sz]ed|"
+                           r"ukategorisert|generelt|general|annet|diverse|innlegg|posts?|oppdatering\w*|updates?)\b", re.I)
+NOT_NEWS_CATEGORY = re.compile(r"\b(produkt\w*|products?|prosjekt\w*|projects?|referanse\w*|references?|tjeneste\w*|services?|"
+                               r"kurs|courses?|arrangement\w*|events?|tilbud|kampanje\w*|sider?|pages?|portfolio|cases?|"
+                               r"ansatte|team|kontakt|contact|om oss|about)\b", re.I)
+
+
+def not_news_categories(cats):
+    """True when a post's categories mark it as a product, project, service, page or event rather than news."""
+    names = [fold(c).replace("-", " ") for c in cats if c and c.strip()]
+    if not names or any(NEWS_CATEGORY.search(n) for n in names):
+        return False
+    return any(NOT_NEWS_CATEGORY.search(n) for n in names)
+
+
+def clean_news_url(url):
+    """Drop tracking parameters so one article is one item."""
+    u = urlparse(url)
+    q = "&".join(kv for kv in u.query.split("&") if kv and not kv.lower().startswith(("utm_", "fbclid", "gclid")))
+    return u._replace(query=q, fragment="").geturl()
+
+
+def news_url_ok(url, strict=True):
+    """A URL that can be a news article: not an about/contact/product/... page, and (strict) inside a
+    news section, under a dated path, or with an article-style slug."""
+    path = fold(urlparse(url).path).replace(" ", "-")
+    if not path.strip("/") or NOT_NEWS.search(path.rstrip("/")):
+        return False
+    slug = path.rstrip("/").rsplit("/", 1)[-1]
+    if re.fullmatch(r"(\w*nyhet\w*|news\w*|aktuelt|\w*blogg?|artikler|presse\w*|media|arkiv|archive|page|side|\d{1,4})", slug):
+        return False  # a news section, archive or pagination page lists articles; it is not one
+    if re.search(r"\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|gif|zip)$", path):
+        return False  # a document or image, not an article page
+    return not strict or bool(NEWS_PATH.search(path.rstrip("/") + "/")) or slug.count("-") >= 2
+PLACEHOLDER = re.compile(r"(^apen (jobb)?soknad|^open application|^apen soknad|testinnlegg|test ?post|hello,? world|hei,? verden|sample|eksempel|lorem ipsum|untitled|uten tittel|"
+                         r"^elementor\b|^side \d+$|\bnr\.? ?\d+$|^\W*$)", re.I)
 TRAILER = re.compile(r"\s*(les mer|lese mer|read more|view project|se mer|mer info)\b.*$", re.I)
 
 
-SPAM = re.compile(r"\b(casinos?|kasino|kasyn\\w*|kazino|bet(ting|s)?|1xbet|1xбет|mostbet|pin.?up|slots?|poker|gambling|viagra|cialis|"
+SPAM = re.compile(r"\b(pre-?activated|activator|keygen|crack(ed)?|serial key|license key|torrent|warez|bdrip|webrip|web-dl|"
+                  r"bluray|1080p|2160p|x264|x265|repack|full version|free download|nulled|"
+                  r"casinos?|kasino|kasyn\\w*|kazino|bet(ting|s)?|1xbet|1xбет|mostbet|pin.?up|slots?|poker|gambling|viagra|cialis|"
                   r"payday|porn\w*|escort|bitcoin|forex|replica|bonus codes?|free spins|vavada|aviator|jackpot|sportsbook)\b", re.I)
 NON_LATIN = re.compile(r"[\u0400-\u04FF\u0600-\u06FF\u0E00-\u0E7F\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0590-\u05FF]")
 
@@ -894,12 +991,28 @@ def extract(L, site, ctx):
     ev_proof = L.add_evidence(proof_resp, CO, proof_span, proof_method)
     conf = site.score
     fpath = urlparse(final).path.strip("/").lower()
+    compact_host = fold(host_of(final)).replace("-", "")
+    needed = [t for t in identity_tokens(ctx.get("name")) if t not in GEO_WORDS] or identity_tokens(ctx.get("name"))
+    # a page deep inside a domain that does not carry the full name is the company's page on a platform
+    # or on a chain's site (nemus.no/klinikk/nemus-drammen): the domain's content belongs to the platform or chain
     hosted_profile = bool(fpath) and not re.fullmatch(r"(no|nb|nn|en|en-gb|en-us|no-nb|index\.(html?|php)|home|hjem|forside|nyheter)", fpath) \
-        and not any(t in fold(host_of(final)).replace("-", "") for t in identity_tokens(ctx.get("name")))
-    L.claim("website", "official_website", {"url": final, "domain": host_of(final), "found_via": site.origin,
+        and not all(t in compact_host for t in needed)
+    web_claim = L.claim("website", "official_website", {"url": final, "domain": host_of(final), "found_via": site.origin,
                                             "identity_proof": site.verification},
             [ev_proof], confidence=conf, key=host_of(final))
 
+    if site.group_site or site.shared_site:
+        # the group's site, or a site shared by several companies: its news, accounts, contacts and jobs are
+        # not this company's alone, so only the labelled website link is published
+        rel, why = (("group website listed in the register", "the site names the group, not this entity") if site.group_site else
+                    ("website shared with other companies", "the site also shows other companies' organisation numbers"))
+        if web_claim:
+            web_claim["relationship"] = rel
+            web_claim["note"] = f"The company is on this site, but {why}; content on it is not attributed to the company."
+        for sname in ("social_profiles", "activity"):
+            L.section(sname, "not_available", f"The website ({host_of(final)}) is a {rel.split(' listed')[0]}; "
+                      "its accounts and posts are not attributed to this company.")
+        return None
     if hosted_profile:
         # e.g. sjekkpunkt.no/bilverksted/<company>: the page is the company's, the domain's contacts,
         # social accounts, posts and jobs belong to the platform, so nothing else is published from it
@@ -922,6 +1035,11 @@ def extract(L, site, ctx):
     brand = brand or home.meta.get("og:site_name")
     if brand and re.fullmatch(r"(https?://)?(www\.)?[\w.-]+\.[a-z]{2,}/?", brand.strip().lower()):
         brand = None  # a bare domain is not a brand name
+    if brand and re.search(r"\b(site title|\(copy\)|default|demo|template|theme|just another|my blog|lorem)\b", fold(brand)):
+        brand = None  # a site-builder placeholder, not a brand
+    if brand and re.search(r"\b(as|asa|ans|da|sa|ab|gmbh|ltd|nuf)\b\.?\s*($|[-|,])", fold(brand)) \
+            and not set(identity_tokens(ctx.get("name"))) <= set(identity_tokens(brand)):
+        brand = None  # names a different legal entity ("VSK Fiskeredskaper AS" on VSK Regnskap AS's site)
     if brand and fold(brand).replace(" ", "").replace(".", "") in VENDOR_HANDLES:
         brand = None  # site-builder/platform name, not the company's brand
     if brand and (fold(brand).strip() in {"default", "home", "hjem", "forside", "startside", "my site", "min side", "website",
@@ -986,8 +1104,8 @@ def extract(L, site, ctx):
     # contact details on the verified site
     emails, phones = {}, {}
     for kind, resp, p in site.pages:
-        if not p:
-            continue
+        if not p or reg_domain(host_of(resp.final_url)) != dom:
+            continue  # a linked recruitment portal's contacts belong to the portal or to other employers
         for href, text in p.links:
             if href.lower().startswith("mailto:"):
                 e = href[7:].split("?")[0].strip().lower()
@@ -1001,7 +1119,9 @@ def extract(L, site, ctx):
     for e, (resp, href) in sorted(emails.items(), key=lambda kv: (kv[0] not in reg_emails, kv[0]))[:3]:
         L.claim("contact", "website_email", e, [ev_text(resp, f"mailto link: {href}", "html_anchor", "a[href^=mailto]")],
                 confidence=conf, key=e)
-    for ph, (resp, href) in sorted(phones.items())[:3]:
+    reg_phones = {norwegian_phone(x) for x in ctx.get("phones", [])}
+    # the registered number first, then in page order (homepage, contact page, ...), not numeric order
+    for ph, (resp, href) in sorted(phones.items(), key=lambda kv: kv[0] not in reg_phones)[:3]:
         L.claim("contact", "website_phone", ph, [ev_text(resp, f"tel link: {href}", "html_anchor", "a[href^=tel]")],
                 confidence=conf, key=re.sub(r"\D", "", ph)[-8:])
     for d in orgs:
@@ -1009,7 +1129,10 @@ def extract(L, site, ctx):
             L.claim("contact", "website_phone", norwegian_phone(d["telephone"]),
                     [ev_text(home_resp, f'JSON-LD telephone: {d["telephone"]}', "jsonld")], confidence=conf,
                     key=norwegian_phone(d["telephone"])[-8:])
-        if isinstance(d.get("email"), str):
+        em = d.get("email") if isinstance(d.get("email"), str) else ""
+        em = em[7:] if em.lower().startswith("mailto:") else em
+        if re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", em.lower()) and (reg_domain(em.lower().split("@")[1]) == dom or em.lower() in reg_emails):
+            d = dict(d, email=em)
             L.claim("contact", "website_email", d["email"].lower(), [ev_text(home_resp, f'JSON-LD email: {d["email"]}', "jsonld")],
                     confidence=conf, key=d["email"].lower())
 
@@ -1028,20 +1151,37 @@ def extract(L, site, ctx):
     # hiring: careers page, external career portal and individual job ads
     careers = [(r, p) for k, r, p in site.pages if k == "careers" and p and JOB_WORDS.search(fold(p.title + " " + " ".join(p.h1)))]
     job_links, portals = {}, {}
+    ids = identity_tokens(ctx.get("name"))
+
+    def names_company(resp, p):
+        """A recruitment portal page is the company's own only when its title or heading names the
+        company (or its verified brand), or the portal subdomain is the company's name; a shared job
+        board lists other employers' ads."""
+        text = fold(" ".join([p.title] + p.h1))
+        sub = host_of(resp.final_url).split(".")[0].replace("-", "")
+        return bool(ids) and (all(re.search(r"\b" + re.escape(t) + r"\b", text) for t in ids) or "".join(ids) == sub
+                              or bool(brand and len(fold(brand)) >= 4 and fold(brand) in text))
     for kind, resp, p in site.pages:
         if not p:
+            continue
+        own = reg_domain(host_of(resp.final_url)) == dom
+        if not own and not names_company(resp, p):
             continue
         for href, text in p.links:
             title = " ".join(text.split())
             if is_job_ad_url(href, dom) and 6 <= len(title) <= 140 and not GENERIC_LINK.search(fold(title)) \
                     and len(title.split()) >= 1 and not re.search(r"(soknad|\bcv\b|\bher\b|apply|sok na)", fold(title)):
                 job_links.setdefault(href.split("#")[0], (resp, title))
-            elif any(a in href.lower() for a in ATS_DOMAINS) and reg_domain(host_of(href)) != dom:
+            elif own and any(a in href.lower() for a in ATS_DOMAINS) and reg_domain(host_of(href)) != dom:
                 portals.setdefault(host_of(href), (resp, href, title))
     if careers:
         r, p = careers[0]
         L.claim("jobs", "careers_page", r.final_url, [ev_text(r, f"careers page title: {' '.join(p.title.split())[:120]}", "html_title")],
                 confidence=conf)
+    portals = {h: v for h, v in portals.items()
+               if not re.match(r"(www\.|app\.|api\.|help\.|support\.)?(teamtailor|webcruiter|jobbnorge|recman|hrmanager|easycruit|"
+                               r"reachmee|smartrecruiters|lever|greenhouse|jobylon|varbi|emply|simployer|talentech|thehub)\.[a-z.]+$", h)
+               or urlparse(v[1]).path.strip("/") and not re.search(r"dashboard|login|signin|/app/", v[1].lower())}
     for host, (resp, href, title) in sorted(portals.items())[:2]:
         L.claim("jobs", "careers_portal", {"url": href, "provider": host}, [ev_text(resp, f'link to career portal {href}' + (f' ("{title}")' if title else ""), "html_anchor", "a[href]")],
                 confidence=min(conf, 0.9), key=host, note="Recruitment portal linked from the verified website")
@@ -1062,7 +1202,17 @@ def extract(L, site, ctx):
                 self[key] = value
             return self[key]
     items = _Items()
+    wp_cats = {}
     for kind, resp, p in site.pages:
+        if kind == "wp_categories":
+            try:
+                wp_cats = {c["id"]: f'{c.get("name") or ""} {c.get("slug") or ""}' for c in json.loads(resp.body.decode("utf-8"))
+                           if isinstance(c, dict) and isinstance(c.get("id"), int)}
+            except ValueError:
+                pass
+    for kind, resp, p in site.pages:
+        if kind == "wp_categories":
+            continue
         if kind == "feed":
             try:
                 root = ET.fromstring(resp.body)
@@ -1078,6 +1228,10 @@ def extract(L, site, ctx):
                     le = it.find("{http://www.w3.org/2005/Atom}link")
                     link = le.get("href") if le is not None else None
                 date = _date(g("pubDate") or g("{http://www.w3.org/2005/Atom}published") or g("{http://www.w3.org/2005/Atom}updated"))
+                cats = [(c.text or c.get("term") or "") for c in
+                        list(it.findall("category")) + list(it.findall("{http://www.w3.org/2005/Atom}category"))]
+                if not_news_categories(cats):
+                    continue
                 if title and date and link:
                     items.setdefault(link, (resp, title, date, "rss_or_atom_item", f"<item><title>{title}</title><pubDate>{date}"))
             continue
@@ -1087,31 +1241,66 @@ def extract(L, site, ctx):
             except ValueError:
                 continue
             for i, post in enumerate(posts if isinstance(posts, list) else []):
-                title = re.sub(r"<[^>]+>", "", ((post.get("title") or {}).get("rendered") or "")).strip()
+                if not isinstance(post, dict):
+                    continue
+                title = html_lib.unescape(re.sub(r"<[^>]+>", "", ((post.get("title") or {}).get("rendered") or ""))).strip()
                 d = _date(post.get("date"))
+                cats = [wp_cats.get(c, "") for c in (post.get("categories") or []) if isinstance(c, int)]
+                if not_news_categories(cats):
+                    continue
                 if title and d and post.get("link"):
                     items.setdefault(post["link"], (resp, title, d, "wordpress_rest_api", f"/{i}/date = {post.get('date')}; title = {title[:120]}"))
             continue
         if not p:
             continue
-        if kind in ("news", "homepage"):
-            for href, title, d, span in dated_links(p, dom, resp.final_url, strict=(kind == "homepage")):
-                items.setdefault(href.split("#")[0], (resp, title, d, "html_date_proximity", span))
+        if kind not in ("news", "homepage"):
+            # about, contact, careers, people and location pages are often wrapped in <article> with a
+            # date or carry page-level Article markup; they are not news and are not mined for it
+            continue
+        for href, title, d, span in dated_links(p, dom, resp.final_url, strict=True):
+            # on the homepage a date next to a link is too weak alone: the link must sit in a news section
+            # or under a dated path (products and projects are often listed with dates)
+            if kind == "homepage" and not NEWS_PATH.search(fold(urlparse(href).path) + "/"):
+                continue
+            items.setdefault(href.split("#")[0], (resp, title, d, "html_date_proximity", span))
         for a in p.articles:
             d = _date(a.get("date"))
-            if a.get("title") and a.get("href") and d:
-                items.setdefault(a["href"], (resp, a["title"], d, "html_article_time", f"<article> {a['title']} <time datetime={a['date']}>"))
+            href = a.get("href")
+            if a.get("title") and href and d and reg_domain(host_of(href)) == dom and news_url_ok(href):
+                items.setdefault(href, (resp, a["title"], d, "html_article_time", f"<article> {a['title']} <time datetime={a['date']}>"))
         for d in p.structured():
             if any(t in ("newsarticle", "blogposting", "article", "pressrelease") for t in _types(d)):
                 dt = _date(d.get("datePublished") if isinstance(d.get("datePublished"), str) else None)
                 title = d.get("headline") or d.get("name")
-                url = d.get("url") or (d.get("mainEntityOfPage") if isinstance(d.get("mainEntityOfPage"), str) else None) or resp.final_url
-                if dt and isinstance(title, str):
+                url = d.get("url") or (d.get("mainEntityOfPage") if isinstance(d.get("mainEntityOfPage"), str) else None)
+                # page-level Article markup on a listing or the homepage describes that page, not an article
+                if dt and isinstance(title, str) and isinstance(url, str) and url.split("#")[0].rstrip("/") != resp.final_url.rstrip("/") \
+                        and reg_domain(host_of(url)) == dom and news_url_ok(url):
                     items.setdefault(url, (resp, title, dt, "jsonld_article", f"JSON-LD {title} datePublished {dt}"))
     today = datetime.now(timezone.utc).date().isoformat()
-    items = {k: (v[0], clean_title(v[1]), *v[2:]) for k, v in items.items()}
-    items = {k: v for k, v in items.items() if len(v[1]) >= 8 and not PLACEHOLDER.search(fold(v[1]))
-             and urlparse(k).path.strip("/") and k.split("#")[0].rstrip("/") != final.rstrip("/")}
+    # one article is one item, whatever scheme, www prefix or tracking parameters its links carry; a feed or
+    # API entry (exact date and title) wins over one read from page markup
+    rank = {"rss_or_atom_item": 0, "wordpress_rest_api": 0, "jsonld_article": 1, "html_article_time": 2, "html_date_proximity": 3}
+    cleaned, ident = {}, {}
+    for k, v in sorted(items.items(), key=lambda kv: rank.get(kv[1][3], 4)):
+        url = clean_news_url(k)
+        u = urlparse(url)
+        sig = (host_of(url), u.path.rstrip("/"), u.query)
+        if sig in ident:
+            continue
+        ident[sig] = url
+        title = clean_title(v[1])
+        if v[3] in ("rss_or_atom_item", "wordpress_rest_api") and not NEWS_PATH.search(fold(u.path) + "/") \
+                and (len(title.split()) < 3 or re.match(r"(velkommen|welcome)\b", fold(title))):
+            # an undated, two-word post ("Laerdal Medical", "Enebolig Søgne") or a welcome post is a project,
+            # product or landing page published through the blog, not an article
+            continue
+        cleaned[url] = (v[0], title, *v[2:])
+    items = cleaned
+    crawled = {r.final_url.split("#")[0].rstrip("/") for k, r, _ in site.pages if k not in ("feed", "wp_posts", "wp_categories")}
+    items = {k: v for k, v in items.items() if len(v[1]) >= 8 and len(v[1].split()) >= 2 and not PLACEHOLDER.search(fold(v[1]))
+             and urlparse(k).path.strip("/") and k.rstrip("/") not in crawled
+             and news_url_ok(k, strict=False)}
     if any(SPAM.search(v[1]) or NON_LATIN.search(v[1]) for v in items.values()):
         # a site publishing gambling/pharma spam or foreign-script posts has been compromised:
         # none of its feed is trusted as company activity

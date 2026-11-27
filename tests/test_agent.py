@@ -311,6 +311,186 @@ class WebsiteTests(unittest.TestCase):
         self.assertIn("official_website", fields)
         self.assertFalse(fields & {"website_email", "website_phone", "social_profile"})
 
+    def test_only_real_articles_are_news(self):
+        """Builderr review: about, contact and product pages were counted as news. Only a dated article
+        counts; pages wrapped in <article> with a date, page-level Article markup and listing pages do not."""
+        for u in ("https://x.no/om-oss/", "https://x.no/kontakt-oss", "https://x.no/produkt/sko-svart-42",
+                  "https://x.no/tjenester/bad-og-flis", "https://x.no/vare-butikker/", "https://x.no/nyheter/",
+                  "https://x.no/blogg/page/2", "https://x.no/en/contact-us/", "https://x.no/products/x"):
+            self.assertFalse(website.news_url_ok(u, strict=False), u)
+        for u in ("https://x.no/nyheter/ny-grafisk-profil-samt-nettsted", "https://x.no/2026/10/08/vi-soker/",
+                  "https://x.no/nyheter/prosjekt-ferdig-i-bergen"):
+            self.assertTrue(website.news_url_ok(u), u)
+        L = Ledger(ORG)
+        home = ('<title>Anni &amp; Co</title><p>Org.nr 997 874 234</p>'
+                '<article><h2>Om oss og butikken</h2><a href="https://anniogco.no/om-oss/">Les om oss</a><time datetime="2026-03-01">1. mars</time></article>'
+                '<article><h2>Sommerkjole i lin, blå</h2><a href="https://anniogco.no/produkt/sommerkjole-i-lin-bla">Kjøp</a><time datetime="2026-05-02">2. mai</time></article>'
+                '<article><h2>Vi åpner ny butikk i Gardermoen</h2><a href="https://anniogco.no/nyheter/vi-apner-ny-butikk">Les</a><time datetime="2026-06-03">3. juni</time></article>'
+                '<script type="application/ld+json">{"@type":"Article","headline":"Forside","datePublished":"2026-01-01"}</script>')
+        about = ('<title>Om oss</title><article><h2>Historien om Anni og Co</h2><a href="https://anniogco.no/kontakt">Kontakt oss</a>'
+                 '<time datetime="2026-02-01">1. feb</time></article>')
+        resp = Response("https://anniogco.no", 200, home.encode(), "https://anniogco.no", {"Content-Type": "text/html"})
+        aresp = Response("https://anniogco.no/om-oss/", 200, about.encode(), "https://anniogco.no/om-oss/", {"Content-Type": "text/html"})
+        site = website.SiteResult(resp.url, "registry")
+        site.pages = [("homepage", resp, website.parse(resp)), ("about", aresp, website.parse(aresp))]
+        site.score, site.verification = 1.0, "orgnr_on_site"
+        site.proof = (resp, "Org.nr 997 874 234", "orgnr_regex_visible_text")
+        website.extract(L, site, dict(CTX, emails=[]))
+        news = [c["value"]["url"] for c in L.claims if c["field"] == "company_news" and c.get("value")]
+        self.assertEqual(news, ["https://anniogco.no/nyheter/vi-apner-ny-butikk"])
+
+    def test_contacts_only_from_the_company_domain(self):
+        L = Ledger(ORG)
+        home = ('<title>Anni &amp; Co</title><p>Org.nr 997 874 234</p><a href="tel:+4763965730">63 96 57 30</a>'
+                '<script type="application/ld+json">{"@type":"Organization","name":"Anni & Co","email":"post@webbyraaet.no"}</script>')
+        portal = '<title>Jobb hos oss</title><a href="tel:+4722334455">22 33 44 55</a><a href="mailto:jobb@anniogco.no">jobb</a>'
+        resp = Response("https://anniogco.no", 200, home.encode(), "https://anniogco.no", {"Content-Type": "text/html"})
+        presp = Response("https://jobbnorge.no/employer/1", 200, portal.encode(), "https://jobbnorge.no/employer/1", {"Content-Type": "text/html"})
+        site = website.SiteResult(resp.url, "registry")
+        site.pages = [("homepage", resp, website.parse(resp)), ("portal", presp, website.parse(presp))]
+        site.score, site.verification = 1.0, "orgnr_on_site"
+        site.proof = (resp, "Org.nr 997 874 234", "orgnr_regex_visible_text")
+        website.extract(L, site, dict(CTX, emails=[]))
+        vals = {(c["field"], c["value"]) for c in L.claims if c["field"] in ("website_phone", "website_email") and c.get("value")}
+        self.assertEqual(vals, {("website_phone", "+4763965730")})
+
+    def test_shared_job_board_ads_are_not_the_companys(self):
+        def run(portal_url, portal_title):
+            L = Ledger(ORG)
+            home = ('<title>Anni &amp; Co</title><p>Org.nr 997 874 234</p>'
+                    f'<a href="{portal_url}">Ledige stillinger</a>')
+            portal = (f'<title>{portal_title}</title><h1>{portal_title}</h1>'
+                      '<a href="https://anniogco.teamtailor.com/jobs/123456-butikkmedarbeider">Butikkmedarbeider Jessheim</a>'
+                      '<a href="https://www.jobbnorge.no/ledige-stillinger/stilling/261234/sykepleier">Sykepleier, Ahus</a>')
+            resp = Response("https://anniogco.no", 200, home.encode(), "https://anniogco.no", {"Content-Type": "text/html"})
+            presp = Response(portal_url, 200, portal.encode(), portal_url, {"Content-Type": "text/html"})
+            site = website.SiteResult(resp.url, "registry")
+            site.pages = [("homepage", resp, website.parse(resp)), ("portal", presp, website.parse(presp))]
+            site.score, site.verification = 1.0, "orgnr_on_site"
+            site.proof = (resp, "Org.nr 997 874 234", "orgnr_regex_visible_text")
+            website.extract(L, site, dict(CTX, emails=[]))
+            return [c for c in L.claims if c["field"] == "job_posting" and c.get("value")]
+        self.assertEqual(run("https://www.jobbnorge.no/", "Ledige stillinger i hele Norge"), [])
+        self.assertEqual(len(run("https://anniogco.teamtailor.com/", "Jobb hos Anni & Co")), 2)
+
+    def test_registered_group_site_publishes_no_group_content(self):
+        """Mondelez Norge AS lists mondelezinternational.com: the link is published, labelled as the
+        group's site, and the group's news, social accounts and contacts are not."""
+        ctx = dict(CTX, name="MONDELEZ NORGE AS", phones=[], emails=[], people=[])
+        home = ("<title>Mondelez International | Snacking Made Right</title><h1>Mondelez International</h1><p>"
+                + "We make snacks for consumers in more than 150 countries. " * 6 +
+                '</p><a href="https://twitter.com/mondelezintl">X</a><a href="tel:+4722334455">22 33 44 55</a>'
+                '<article><h2>Mondelez International reports third quarter results</h2>'
+                '<a href="https://www.mondelezinternational.com/news/q3-2026-results-announced">Read</a>'
+                '<time datetime="2026-10-28">28 Oct</time></article>')
+        with mock.patch.object(website, "resolves", return_value=True):
+            cr = website.Crawler(FakeClient({"https://www.mondelezinternational.com": (200, home)}), ctx, 20)
+            site = cr.try_site("https://www.mondelezinternational.com", "registry")
+        self.assertGreaterEqual(site.score, 0.9)
+        self.assertTrue(site.group_site)
+        L = Ledger(ORG)
+        website.extract(L, site, ctx)
+        fields = {c["field"] for c in L.claims}
+        self.assertIn("official_website", fields)
+        self.assertFalse(fields & {"company_news", "social_profile", "website_phone", "website_email"})
+        web = next(c for c in L.claims if c["field"] == "official_website")
+        self.assertEqual(web["relationship"], "group website listed in the register")
+        # a site that names the Norwegian entity is the company's own
+        with mock.patch.object(website, "resolves", return_value=True):
+            cr = website.Crawler(FakeClient({"https://www.mondelezinternational.com":
+                                             (200, home.replace("<h1>Mondelez International</h1>", "<h1>Mondelez Norge</h1>"))}), ctx, 20)
+            self.assertFalse(cr.try_site("https://www.mondelezinternational.com", "registry").group_site)
+
+    def test_site_shared_by_sister_companies_publishes_no_shared_content(self):
+        """oasenskole.no carries the numbers of several schools: the link is published for each, but one
+        school's job ads and posts are not published under another."""
+        home = ("<title>Oasen skole</title><p>" + "Kristen friskole for alle. " * 6 +
+                "Oasen skole Mandal org.nr 997 874 234. Oasen skole Strømme org.nr 923 609 016.</p>"
+                '<a href="https://oasenskole.no/stilling/kontormedarbeider-ved-oasen-skole-stromme/">Kontormedarbeider ved Oasen skole Strømme</a>'
+                '<a href="https://www.instagram.com/oasenskolestromme">Instagram</a>')
+        with mock.patch.object(website, "resolves", return_value=True):
+            cr = website.Crawler(FakeClient({"https://oasenskole.no": (200, home)}), dict(CTX, name="OASEN SKOLE MANDAL AS"), 20)
+            site = cr.try_site("https://oasenskole.no", "registry")
+        self.assertEqual((site.score, site.shared_site), (1.0, True))
+        L = Ledger(ORG)
+        website.extract(L, site, dict(CTX, name="OASEN SKOLE MANDAL AS", emails=[]))
+        fields = {c["field"] for c in L.claims}
+        self.assertIn("official_website", fields)
+        self.assertFalse(fields & {"job_posting", "social_profile", "company_news"})
+
+    def test_company_page_on_a_chain_site_publishes_no_chain_content(self):
+        L = Ledger(ORG)
+        html = ('<title>Nemus Drammen | Helsegruppen NEMUS</title><p>Org.nr 997 874 234</p>'
+                '<a href="https://www.facebook.com/nemusbekkestua">Facebook</a>')
+        url = "https://nemus.no/klinikk/nemus-drammen/"
+        resp = Response(url, 200, html.encode(), url, {"Content-Type": "text/html"})
+        site = website.SiteResult(url, "name_guess")
+        site.pages, site.score, site.verification = [("homepage", resp, website.parse(resp))], 1.0, "orgnr_on_site"
+        site.proof = (resp, "Org.nr 997 874 234", "orgnr_regex_visible_text")
+        website.extract(L, site, dict(CTX, name="NEMUS DRAMMEN AS", emails=[]))
+        self.assertEqual({c["field"] for c in L.claims}, {"official_website"})
+
+    def test_brand_naming_another_entity_or_a_template_is_rejected(self):
+        def brand(site_name, name):
+            L = Ledger(ORG)
+            html = f'<title>x</title><meta property="og:site_name" content="{site_name}"><p>Org.nr 997 874 234</p>'
+            resp = Response("https://vsk.no", 200, html.encode(), "https://vsk.no", {"Content-Type": "text/html"})
+            site = website.SiteResult(resp.url, "registry")
+            site.pages, site.score, site.verification = [("homepage", resp, website.parse(resp))], 1.0, "orgnr_on_site"
+            site.proof = (resp, "Org.nr 997 874 234", "orgnr_regex_visible_text")
+            return website.extract(L, site, dict(CTX, name=name, emails=[]))
+        self.assertIsNone(brand("VSK FISKEREDSKAPER AS", "VSK REGNSKAP AS"))
+        self.assertIsNone(brand("Your Site Title (Copy)", "VOICES MUSIC & ENTERTAINMENT AS"))
+        self.assertIsNone(brand("Default Bakeri", "VIGRESTAD KONDITORI AS"))
+        self.assertEqual(brand("Fron Traktor Service", "HAUGSVEEN & FJELDSTAD LANDBRUK AS"), "Fron Traktor Service")
+
+    def test_blog_posts_that_are_projects_or_products_are_not_news(self):
+        import json as _json
+        posts = [{"date": "2026-10-01T10:00:00", "link": "https://anniogco.no/laerdal-medical", "title": {"rendered": "Laerdal Medical"}, "categories": [1]},
+                 {"date": "2026-10-02T10:00:00", "link": "https://anniogco.no/ny-butikk-pa-gardermoen", "title": {"rendered": "Ny butikk på Gardermoen åpner"}, "categories": [2]},
+                 {"date": "2026-10-03T10:00:00", "link": "https://anniogco.no/sommerkjole-i-lin-bla", "title": {"rendered": "Sommerkjole i lin, blå"}, "categories": [3]},
+                 {"date": "2026-10-04T10:00:00", "link": "https://anniogco.no/velkommen/", "title": {"rendered": "Velkommen til Anni &amp; Co"}, "categories": [2]},
+                 {"date": "2026-10-02T10:00:00", "link": "https://anniogco.no/ny-butikk-pa-gardermoen?utm_source=rss", "title": {"rendered": "Ny butikk på Gardermoen åpner"}, "categories": [2]}]
+        cats = [{"id": 1, "name": "Referanser", "slug": "referanser"}, {"id": 2, "name": "Nyheter", "slug": "nyheter"},
+                {"id": 3, "name": "Produkter", "slug": "produkter"}]
+        home = '<title>Anni &amp; Co</title><p>Org.nr 997 874 234</p>'
+        resp = Response("https://anniogco.no", 200, home.encode(), "https://anniogco.no", {"Content-Type": "text/html"})
+        wp = Response("https://anniogco.no/wp-json/wp/v2/posts", 200, _json.dumps(posts).encode(), "https://anniogco.no/wp-json/wp/v2/posts", {})
+        wc = Response("https://anniogco.no/wp-json/wp/v2/categories", 200, _json.dumps(cats).encode(), "https://anniogco.no/wp-json/wp/v2/categories", {})
+        site = website.SiteResult(resp.url, "registry")
+        site.pages = [("homepage", resp, website.parse(resp)), ("wp_posts", wp, None), ("wp_categories", wc, None)]
+        site.score, site.verification = 1.0, "orgnr_on_site"
+        site.proof = (resp, "Org.nr 997 874 234", "orgnr_regex_visible_text")
+        L = Ledger(ORG)
+        website.extract(L, site, dict(CTX, emails=[]))
+        news = [c["value"]["url"] for c in L.claims if c["field"] == "company_news" and c.get("value")]
+        self.assertEqual(news, ["https://anniogco.no/ny-butikk-pa-gardermoen"])
+
+    def test_validation_audit_cases(self):
+        """Second hand audit: a foreign parent's or sister company's account, cracked-software spam,
+        a foreign-language group site and an ATS vendor link are never published for the company."""
+        self.assertFalse(website._handle_matches("prido_ab", website.identity_tokens("PRIDO NORWAY AS"), ["prido"]))
+        self.assertFalse(website._handle_matches("miliarium-bolig-as", website.identity_tokens("MILIARIUM HOLDING AS"), []))
+        self.assertTrue(website._handle_matches("lekang-filter-as", website.identity_tokens("LEKANG FILTER AS"), []))
+        self.assertTrue(website.SPAM.search("Install Pixel Film Studios Pre-Activated on Windows 11 x64"))
+        self.assertTrue(website.SPAM.search("Prasert 2026 BDRip for 4K"))
+        self.assertTrue(website.PLACEHOLDER.search(website.fold("Åpen jobbsøknad")))
+        home = ('<html lang="fi"><title>Koho Sales</title><h1>Koho Sales</h1><p>' + "Myynnin ja markkinoinnin palvelut. " * 8 + "</p></html>")
+        with mock.patch.object(website, "resolves", return_value=True):
+            cr = website.Crawler(FakeClient({"https://www.kohosales.com": (200, home)}), dict(CTX, name="KOHO SALES AS", phones=[], emails=[], people=[]), 20)
+            site = cr.try_site("https://www.kohosales.com", "registry")
+        self.assertGreaterEqual(site.score, 0.9)
+        self.assertTrue(site.group_site)
+        L = Ledger(ORG)
+        html = ('<title>Anni &amp; Co</title><p>Org.nr 997 874 234</p><a href="https://www.teamtailor.com">Powered by Teamtailor</a>'
+                '<a href="https://app.teamtailor.com/companies/x/dashboard">Admin</a><a href="https://anniogco.teamtailor.com/">Ledige stillinger</a>')
+        resp = Response("https://anniogco.no", 200, html.encode(), "https://anniogco.no", {"Content-Type": "text/html"})
+        site = website.SiteResult(resp.url, "registry")
+        site.pages, site.score, site.verification = [("homepage", resp, website.parse(resp))], 1.0, "orgnr_on_site"
+        site.proof = (resp, "Org.nr 997 874 234", "orgnr_regex_visible_text")
+        website.extract(L, site, dict(CTX, emails=[]))
+        self.assertEqual([c["value"]["url"] for c in L.claims if c["field"] == "careers_portal"], ["https://anniogco.teamtailor.com/"])
+
     def test_social_handle_must_match(self):
         self.assertTrue(website._handle_matches("anniogco", website.tokens("ANNI&CO AS"), []))
         self.assertFalse(website._handle_matches("webbyraaet", website.tokens("ANNI&CO AS"), []))
