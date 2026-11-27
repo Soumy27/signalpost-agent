@@ -1,8 +1,8 @@
 {
   "run_id": "smoke-v2.3-001",
   "agent_version": "2.3.0",
-  "started_at": "2026-11-27T19:10:27Z",
-  "completed_at": "2026-11-27T19:15:04Z",
+  "started_at": "2026-11-27T20:16:00Z",
+  "completed_at": "2026-11-27T20:20:38Z",
   "expected_count": 100,
   "emitted_envelopes": 100,
   "states": {
@@ -50,12 +50,12 @@
       "failed": 1
     }
   },
-  "published_claims": 7842,
+  "published_claims": 7860,
   "claims_by_section": {
     "identity": 2414,
     "contact": 87,
-    "leadership": 459,
-    "locations": 218,
+    "leadership": 465,
+    "locations": 230,
     "financials": 4562,
     "website": 23,
     "social_profiles": 6,
@@ -68,12 +68,12 @@
     "requests": 1627,
     "request_budget": 3000,
     "time_budget_minutes": 45,
-    "bytes": 35877344,
-    "runtime_seconds": 277.3,
-    "p50_request_ms": 1703,
-    "p95_request_ms": 1852,
-    "p50_company_ms": 8550,
-    "p95_company_ms": 30140,
+    "bytes": 35877396,
+    "runtime_seconds": 278.9,
+    "p50_request_ms": 1692,
+    "p95_request_ms": 1893,
+    "p50_company_ms": 8470,
+    "p95_company_ms": 31225,
     "third_party_cost_usd": 0.0,
     "cost_per_company_usd": 0.0
   },

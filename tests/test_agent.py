@@ -514,6 +514,42 @@ class WebsiteTests(unittest.TestCase):
         self.assertIn("net loss narrowed from NOK -40 k to NOK -10 k", text)
         self.assertIn("renamed from ANNI AS on 2025-02-01", text)
 
+    def test_staff_cards_on_the_company_site(self):
+        html = ('<nav><a>Hjem</a><a>Om oss</a><a>Kontakt oss</a></nav><h2>Våre ansatte</h2>'
+                '<div><h3>Per Egil Horghagen</h3><p>Daglig leder og rørleggermester</p></div>'
+                '<div><h3>Katrine Horghagen</h3><p>Rørleggermester</p></div>'
+                '<div><h3>Rørleggerfirma K Horghagen</h3><p>Buvikvegen 721, 7350 Buvika</p></div>'
+                '<div><a>Facebook Linkedin</a><p>Cookie</p></div><div><b>Daglig Leder</b><p>Rådgiver</p></div>')
+        got = website.staff_on_page(html, website.identity_tokens("RØRLEGGERFIRMA K HORGHAGEN AS"))
+        self.assertEqual(got, [("Per Egil Horghagen", "Daglig leder og rørleggermester"), ("Katrine Horghagen", "Rørleggermester")])
+
+    def test_handle_may_leave_out_trade_words_but_not_distinctive_ones(self):
+        t = website.tokens
+        self.assertTrue(website._handle_matches("Horghagen.as", t("RØRLEGGERFIRMA K HORGHAGEN AS"), []))
+        self.assertTrue(website._handle_matches("vet_rannveig_boman", t("VETERINÆR RANNVEIG BOMAN AS"), []))
+        self.assertFalse(website._handle_matches("drdropin", t("DR.DROPIN BHT AS"), []))  # the group brand's account
+        self.assertFalse(website._handle_matches("nemus", t("NEMUS DRAMMEN AS"), []))  # the chain's account
+
+    def test_addresses_printed_on_the_company_site(self):
+        html = ('<footer><p>Rørleggerfirma K Horghagen AS</p><p>Buvikvegen 721, 7350 Buvika</p></footer>'
+                '<div><span>Storgata 12</span><span>0155 Oslo</span></div><p>Postboks 43 Råel, 3134 Tønsberg</p>'
+                '<p>Hentelager Buvikvegen 721, 7350 Buvika for varer som er bestilt</p><p>Mo gate 3, 8601 Mo i Rana</p>'
+                '<p>Vi har 25 års erfaring og 2000 fornøyde kunder</p>')
+        self.assertEqual(website.addresses_on_page(html), ["Buvikvegen 721, 7350 Buvika", "Storgata 12, 0155 Oslo", "Mo gate 3, 8601 Mo i Rana"])
+
+    def test_people_and_addresses_precision_cases(self):
+        """Validation audit: a customer quote naming another company, a group CEO, equipment models and a
+        sentence in front of a street are never published."""
+        got = website.staff_on_page('<h3>Jørgen Torneby</h3><p>Bruktbilsjef – Bilia Fornebu</p><h3>Kobe Verdonck</h3><p>CEO, SD Worx</p>'
+                                    '<h3>Audhild Hval</h3><p>Sales Manager , SD Worx Norway AS</p><h3>Maja\'s Salong</h3><p>TID frisør</p>',
+                                    website.identity_tokens("SD WORX NORWAY AS"))
+        self.assertEqual([n for n, _ in got], ["Audhild Hval"])
+        a = website.addresses_on_page
+        self.assertEqual(a('<p>Dyreklinikk i sokkeletasjen på Vikelvfaret 4, 7054 Ranheim</p>'), ["Vikelvfaret 4, 7054 Ranheim"])
+        self.assertEqual(a('<p>Sandvik QJ 341, 2019 Modell Grovknuser</p><p>Volvo FH 540, 2014 Modell Kokløftbil</p>'), [])
+        self.assertEqual(a('<p>Universitetsgata 2, 0164 Oslo Norge</p>'), ["Universitetsgata 2, 0164 Oslo"])
+        self.assertEqual(a('<p>John G. Mattesons vei 11, 0687 Oslo</p>'), ["John G. Mattesons vei 11, 0687 Oslo"])
+
     def test_social_handle_must_match(self):
         self.assertTrue(website._handle_matches("anniogco", website.tokens("ANNI&CO AS"), []))
         self.assertFalse(website._handle_matches("webbyraaet", website.tokens("ANNI&CO AS"), []))

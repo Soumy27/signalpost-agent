@@ -96,6 +96,13 @@ The review found news items that were about, contact or product pages, and 8 fac
   - There is a light/dark toggle.
   - The data file is about a quarter smaller: source names are shared, and duplicate URLs and unused fields are dropped.
 - **More facts per company:** up to 20 dated articles (was 10) and 5 website phones and e-mails (was 3), all through the stricter rules above.
+- **People named on the company's own site:** a staff card (a block holding only a name, followed directly by a block holding a job title) on the company's own team, about or contact pages is published as `website_person` with that title, at most 15 per company.
+  - Customer, reference, partner and reseller pages are never read.
+  - A title naming another organisation ("– Bilia Fornebu"), or the group without the country ("CEO, SD Worx" on SD Worx Norway's site), is rejected.
+- **Addresses printed on the company's own pages** (footer, contact page): street, number, postcode and place, also split over two blocks, are published as `website_location`.
+  - P.O. boxes, equipment models ("Volvo FH 540, 2014 Modell") and sentence text in front of a street are rejected.
+  - One address is kept per street number and postcode.
+- **Social handles:** a handle may leave out a trade word of the legal name ("horghagen.as" for Rørleggerfirma K Horghagen AS), but every distinctive word must be in it, so a group brand's account ("drdropin" for Dr.Dropin BHT AS) is still rejected.
 
 ## What changed in version 2.2
 

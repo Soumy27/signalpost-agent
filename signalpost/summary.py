@@ -98,6 +98,11 @@ def build(claims, sections, changes, ctx):
         if emp:
             t += f" Registered employees: {emp['value']}."
         say("people", t.strip(), *(lead + [emp]))
+    staff = by.get("website_person", [])
+    if staff:
+        ex = staff[0]["value"]
+        say("people", f"{len(staff)} {'people are' if len(staff) != 1 else 'person is'} named with a role on the company's own website, "
+            f"e.g. {ex['name']} ({ex['title']}).", *staff[:3])
 
     rev = sorted([c for c in by.get("revenue", []) if c["value"]["scope"] == "company"], key=lambda c: c["value"]["fiscal_year"], reverse=True)
     npf = {c["value"]["fiscal_year"]: c for c in by.get("net_profit", []) if c["value"]["scope"] == "company"}

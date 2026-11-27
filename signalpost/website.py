@@ -811,6 +811,14 @@ VENDOR_HANDLES = {
 }
 
 
+TRADE_WORDS = {"veterinaer", "veterinar", "rorleggerfirma", "rorleggerfirmaet", "rorlegger", "elektro", "elektroinstallasjon",
+               "bygg", "byggservice", "byggmester", "maler", "malerfirma", "malermester", "snekker", "tomrer", "murer",
+               "opplevelsessenteret", "opplevelsessenter", "senter", "senteret", "advokatfirma", "advokatfirmaet",
+               "regnskap", "regnskapskontor", "regnskapsbyra", "revisjon", "revisor", "tannlege", "tannklinikk", "klinikk",
+               "klinikken", "fysioterapi", "kiropraktor", "transport", "transportforretning", "service", "entreprenor",
+               "entreprenorforretning", "frisor", "salong", "restaurant", "kafe", "cafe", "hotell", "bakeri", "konditori",
+               "verksted", "bilverksted", "eiendomsmegler", "megler", "consulting", "konsult", "radgivning", "handel",
+               "butikk", "verksted", "studio", "design", "foto", "fotograf", "barnehage", "skole", "stiftelsen", "forening"}
 FOREIGN_FORMS = {"ab", "oy", "oyj", "aps", "gmbh", "bv", "nv", "inc", "llc", "ltd", "plc", "srl", "sarl", "spa", "sl", "kft", "sro"}
 
 
@@ -832,7 +840,166 @@ def _handle_matches(handle, name_tokens_list, brand_tokens):
             return True
         if len(toks) >= 2 and sum(t in hc for t in toks) / len(toks) >= 0.75:
             return True
+    # a trade word of the legal name may be left out of a handle ("horghagen.as" for Rørleggerfirma K Horghagen AS,
+    # "vet_rannveig_boman" for Veterinær Rannveig Boman AS); every distinctive word must still be there
+    distinctive = [t for t in name_tokens_list if t not in TRADE_WORDS and len(t) >= 3]
+    if distinctive and len(distinctive) < len(name_tokens_list) and all(t in hc for t in distinctive):
+        return True
     return False
+
+
+class _Blocks(HTMLParser):
+    """Visible text split at block boundaries: a staff card's name and its title are separate blocks."""
+    TAGS = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "dt", "dd", "section", "article",
+            "figcaption", "br", "header", "footer", "a", "strong", "b", "em", "span", "small", "label", "button"}
+    SKIP = {"script", "style", "noscript", "svg", "template", "nav", "select"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.lines, self.cur, self.skip = [], [], 0
+
+    def flush(self):
+        t = " ".join("".join(self.cur).split())
+        if t:
+            self.lines.append(t)
+        self.cur = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip += 1
+        elif tag in self.TAGS:
+            self.flush()
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP:
+            self.skip = max(0, self.skip - 1)
+        elif tag in self.TAGS:
+            self.flush()
+
+    def handle_data(self, d):
+        if not self.skip:
+            self.cur.append(d)
+
+
+STAFF_TITLE = (r"(?:daglig\s+leder|dalig\s+leder|styreleder|nestleder|avdelingsleder|prosjektleder|salgsleder|teamleder|leder|"
+               r"[a-zæøå]*sjef|administrerende\s+direktør|direktør|statsautorisert\s+revisor|registrert\s+revisor|revisor|"
+               r"autorisert\s+regnskapsfører|statsautorisert\s+regnskapsfører|regnskapsfører|rådgiver|seniorrådgiver|"
+               r"konsulent|rørleggermester|rørlegger|elektroinstallatør|elektriker|montør|ingeniør|sivilingeniør|"
+               r"advokatfullmektig|advokat|partner|selger|tekniker|koordinator|ansvarlig|økonomimedarbeider|kundeansvarlig|"
+               r"kundebehandler|lærer|rektor|fysioterapeut|kiropraktor|lege|tannlege|tannpleier|sykepleier|kokk|frisør|"
+               r"eiendomsmegler|megler|arkitekt|designer|utvikler|controller|verksmester|formann|fagarbeider|lærling|"
+               r"blikkenslager|tømrer|snekker|maler|murer|mekaniker|bilmekaniker|lakkerer|sekretær|assistent|ceo|cfo|coo|"
+               r"cto|cmo|managing\s+director|director|manager|head\s+of\s+\w+|founder|co-founder|gründer|grunnlegger|"
+               r"innehaver|eier|medeier|veterinær)")
+STAFF_NAME = re.compile(r"[A-ZÆØÅÉ][a-zæøåéüö'’-]+(?:\s+(?:[A-ZÆØÅÉ][a-zæøåéüö'’-]+|[A-ZÆØÅ]\.)){1,3}")
+STAFF_TITLE_LINE = re.compile(r"(?i:(?:[\wæøå/&.-]+\s+){0,3}?" + STAFF_TITLE + r"[a-zæøå]*(?:\s*(?:og|&|/|-|–|,)\s*[\wæøå ]{1,30})?)")
+STAFF_STOP = {"kontakt", "oss", "våre", "vår", "vårt", "ansatte", "hjem", "tjenester", "om", "personvern", "les", "mer",
+              "telefon", "e-post", "epost", "adresse", "avdeling", "styret", "ledelse", "team", "nyheter", "statsautorisert",
+              "autorisert", "daglig", "leder", "sjef", "the", "our", "about", "contact", "home", "meet", "møt", "send",
+              "ring", "tlf", "mobil", "post", "faks", "org", "nr", "as", "asa", "ans", "da", "januar", "februar", "mars",
+              "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "desember", "mandag",
+              "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag", "norge", "oslo", "bergen", "trondheim",
+              "stavanger", "kristiansand", "tromsø", "drammen", "hjemmesidehuset", "utviklet", "levert", "copyright",
+              "rørleggerfirma", "firma", "selskapet", "konsern", "gruppen", "group", "holding", "eiendom", "senter",
+              "senteret", "klinikk", "kunde", "kunder", "faglig", "ansvarlig", "salg", "service", "administrasjon",
+              "økonomi", "regnskap", "revisjon", "kontor", "kontoret", "avd", "hovedkontor", "styreleder", "styremedlem",
+              "vara", "varamedlem", "medlem", "facebook", "linkedin", "instagram", "cookie", "cookies", "meny", "menu"}
+
+
+STREET = re.compile(r"(?:[A-ZÆØÅ][\wæøåÆØÅéü'.-]*(?:\s+[\wæøåÆØÅéü'.-]+){0,4}?)\s+\d{1,4}\s?[A-Za-z]?")
+POSTPLACE = re.compile(r"(?:NO-?\s?)?(\d{4})\s+([A-ZÆØÅ][A-Za-zÆØÅæøåéü.-]+(?:\s+(?:i\s+|på\s+)?[A-ZÆØÅ][A-Za-zÆØÅæøåéü.-]+)?)")
+ADDRESS_LINE = re.compile(r"(" + STREET.pattern + r")\s*,?\s+" + POSTPLACE.pattern)
+
+
+STREET_WORDS = {"gate", "gata", "gaten", "gt", "gt.", "vei", "veien", "veg", "vegen", "v.", "allé", "alle", "plass", "plassen",
+                "torg", "torget", "brygge", "bryggen", "sti", "stien", "bakke", "bakken", "kai", "kaia", "ring", "ringen"}
+
+
+def _street_only(street):
+    """'Dyreklinikk i sokkeletasjen på Vikelvfaret 4' -> 'Vikelvfaret 4'; None for a model or a code ('Volvo FH 540')."""
+    m = re.match(r"(.*?)\s+(\d{1,4}\s?[A-Za-z]?)$", street)
+    if not m:
+        return None
+    words, kept = m.group(1).split(), []
+    for w in reversed(words):
+        if w[:1].isupper() or w.lower() in STREET_WORDS or re.fullmatch(r"[A-ZÆØÅ]\.(?:[A-ZÆØÅ]\.)*\S*", w):
+            kept.insert(0, w)
+            if len(kept) == 4:
+                break
+        else:
+            break
+    if not kept or not kept[0][:1].isupper() or any(re.fullmatch(r"[A-ZÆØÅ]{2,}\d*", w) for w in kept):
+        return None
+    return " ".join(kept + [m.group(2)])
+
+
+def addresses_on_page(html):
+    """Street addresses printed on a page ("Buvikvegen 721, 7350 Buvika", also over two blocks); P.O. boxes skipped."""
+    b = _Blocks()
+    try:
+        b.feed(html or "")
+        b.close()
+    except Exception:
+        return []
+    b.flush()
+    out, lines = [], b.lines
+    for i, ln in enumerate(lines):
+        cands = []
+        m = ADDRESS_LINE.search(ln)
+        if m:
+            cands.append((m.group(1), m.group(2), m.group(3)))
+        elif i + 1 < len(lines) and STREET.fullmatch(ln.strip(" ,")) and POSTPLACE.fullmatch(lines[i + 1].strip()):
+            pm = POSTPLACE.fullmatch(lines[i + 1].strip())
+            cands.append((ln.strip(" ,"), pm.group(1), pm.group(2)))
+        for street, pc, place in cands:
+            street = _street_only(" ".join(street.split()))
+            place = re.split(r"[.,]", " ".join(place.split()))[0].strip(" -")
+            place = re.sub(r"\s+(Norge|Norway)$", "", place)
+            if not street or re.match(r"(modell|model|kr|nok|stk|pris|årsmodell|år)\b", fold(place)):
+                continue
+            if re.search(r"\b(postboks|pb|boks|box|org\.?\s*nr|tlf|telefon|mva)\b", fold(street)) or len(street) > 50:
+                continue
+            place = re.split(r"\s+(?:Tlf|Tel|Telefon|E-post|Epost|Org|Mob|Mobil|Telefax|Faks)\b", place)[0]
+            text = f"{street}, {pc} {place}"
+            # one address per street number and postcode; a label in front ("Hentelager Deliveien 19") is dropped
+            core = re.search(r"(\S+\s+\d{1,4})\s?[A-Za-z]?$", street)
+            key = ((core.group(1) if core else street).lower(), pc)
+            prev = next((k for k in out if k[0] == key), None)
+            if prev is None:
+                out.append((key, text))
+            elif len(text) < len(prev[1]):
+                out[out.index(prev)] = (key, text)
+    return [t for _, t in out]
+
+
+def staff_on_page(html, company_tokens=()):
+    """(name, title) pairs where a block holding only a person's name is followed directly by a block holding a job
+    title, the structure of a staff card. Navigation, company names and titles posing as names are skipped."""
+    b = _Blocks()
+    try:
+        b.feed(html or "")
+        b.close()
+    except Exception:
+        return []
+    b.flush()
+    lines, ct, out, seen = b.lines, {t.lower() for t in company_tokens}, [], set()
+    for i, ln in enumerate(lines[:-1]):
+        if len(ln) > 40 or not STAFF_NAME.fullmatch(ln):
+            continue
+        toks = [t.strip(".").lower() for t in ln.split()]
+        if any(t in STAFF_STOP for t in toks) or (ct and {fold(t) for t in toks} <= ct) or re.search(STAFF_TITLE, ln, re.I):
+            continue
+        nxt = lines[i + 1]
+        if len(nxt) > 70 or not STAFF_TITLE_LINE.fullmatch(nxt) or ln.lower() in seen or re.search(r"['’]s\b", ln):
+            continue
+        q = re.split(r"\s+[–-]\s+|\s*,\s*", nxt, maxsplit=1)
+        if len(q) == 2 and sum(w[:1].isupper() for w in q[1].split()) >= 2:
+            qt, own = set(identity_tokens(q[1])), set(company_tokens)
+            if not qt <= own or ((own & GEO_WORDS) and not (qt & GEO_WORDS)):
+                continue  # "Bruktbilsjef – Bilia Fornebu" (another company), "CEO, SD Worx" (the group, not SD Worx Norway)
+        seen.add(ln.lower())
+        out.append((ln, nxt))
+    return out
 
 
 def _date(s):
@@ -1101,6 +1268,20 @@ def extract(L, site, ctx):
                   + (f" ({rejected} unrelated or unverifiable social links ignored)." if rejected else "."),
                   checked=[r.final_url for _, r, _ in site.pages])
 
+    # people named on the company's own team, about and contact pages
+    staff = []
+    for kind, resp, p in site.pages:
+        if kind in ("people", "about", "contact") and p and reg_domain(host_of(resp.final_url)) == dom \
+                and not re.search(r"kunde|customer|client|referans|reference|testimonial|case|stories|historier|partner|"
+                                  r"forhandler|reseller|dealer|samarbeid|leverandor|supplier", fold(urlparse(resp.final_url).path)):
+            for name, title in staff_on_page(resp.text(), identity_tokens(ctx.get("name"))):
+                if name.lower() not in {n.lower() for n, *_ in staff}:
+                    staff.append((name, title, resp))
+    for name, title, resp in staff[:15]:
+        L.claim("leadership", "website_person", {"name": name, "title": title, "source": "company website"},
+                [ev_text(resp, f"{name} | {title}", "html_staff_card", "name block followed by title block")],
+                confidence=min(conf, 0.9), key=name, note="Named with this job title on the company's own website")
+
     # contact details on the verified site
     emails, phones = {}, {}
     for kind, resp, p in site.pages:
@@ -1136,7 +1317,18 @@ def extract(L, site, ctx):
             L.claim("contact", "website_email", d["email"].lower(), [ev_text(home_resp, f'JSON-LD email: {d["email"]}', "jsonld")],
                     confidence=conf, key=d["email"].lower())
 
-    # locations declared on the site (structured data only)
+    # addresses printed on the company's own pages (contact page, footer)
+    printed = []
+    for kind, resp, p in site.pages:
+        if kind in ("homepage", "contact", "about", "locations") and p and reg_domain(host_of(resp.final_url)) == dom:
+            for text in addresses_on_page(resp.text()):
+                if text.lower() not in {t.lower() for t, _ in printed}:
+                    printed.append((text, resp))
+    for text, resp in printed[:6]:
+        L.claim("locations", "website_location", {"address": text, "name": None},
+                [ev_text(resp, f"address printed on the page: {text}", "html_address_text")], confidence=min(conf, 0.9), key=text)
+
+    # locations declared on the site (structured data)
     for d in orgs:
         addrs = d.get("address")
         for a in (addrs if isinstance(addrs, list) else [addrs] if isinstance(addrs, dict) else []):

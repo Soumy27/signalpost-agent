@@ -34,8 +34,15 @@ The audit set reached a verified website for 215 of 500 companies (43%), the sam
 | job board and vendor links | a shared board's ads; `www.teamtailor.com` and an ATS dashboard as "careers portal" | portal ads only from the company's own portal page; vendor home pages and dashboards are not portals |
 | portal contacts | phones on a linked recruitment portal | website contacts only from the company's own domain; JSON-LD e-mails only on that domain |
 | hacked site | `logoz.no` posting cracked-software titles | cracked-software and piracy terms mark the site as compromised, and none of its posts are published |
+| a customer quote or a group officer as staff | "Bruktbilsjef – Bilia Fornebu" on Bilfoto's about page; "CEO, SD Worx" on SD Worx Norway's site; names from a customer-stories page | staff only from team, about and contact pages, never customer, reference or partner pages; a title naming another organisation or the group is rejected |
+| equipment and sentences as addresses | "Volvo FH 540, 2014 Modell Kokløftbil"; "Dyreklinikk i sokkeletasjen på Vikelvfaret 4" | only the street name before the number; codes and models rejected |
 
-On the audit set the new rules removed 147 of 342 news items. A hand check of the removed items found real articles only on sites that are now labelled group, shared or chain sites. The kept items are dated articles, press releases and blog posts. The validation set found five more cases, all fixed before the final runs and listed in the table: cracked-software spam, a foreign-language group site, a parent's and a sister company's social account, and ATS vendor links.
+On the audit set the new rules removed 147 of 342 news items. A hand check of the removed items found real articles only on sites that are now labelled group, shared or chain sites. The kept items are dated articles, press releases and blog posts. New facts on the validation set (200 companies with a registered website, the same companies before and after):
+- people named with a role on the company's own site: 0 → 169 facts, for 37 companies;
+- printed website addresses: 25 → 95 facts, and companies with one from 22 to 66;
+- every person and address was read by hand, and the wrong ones found are in the table above.
+
+The validation set found five more cases, all fixed before the final runs and listed in the table: cracked-software spam, a foreign-language group site, a parent's and a sister company's social account, and ATS vendor links.
 
 ## Round 2 (after the 13 November scored run)
 
@@ -82,7 +89,7 @@ An earlier version showed 22 false changes on the same test. They came from run 
 
 ## Coverage and cost (100-company runs)
 
-Submitted smoke run, version 2.3 without a search key (`smoke/run-report.json`): 100/100 envelopes, 7,842 published claims, 1,627 requests (including the job-feed catch-up), 277 s, $0. The immediate refresh run (`smoke/refresh-run-report.json`) reported 0 changes. Section availability: identity, financials, leadership and locations 100 %, verified website 12 %, contact 39 %, group 10 % (all in-group companies), social profiles 5 %, hiring 2 %, dated activity 3 %. These are lower than in version 2.0 by design: the stricter identity rules withhold anything that cannot be tied to the exact company. Typical figures from the validation set:
+Submitted smoke run, version 2.3 without a search key (`smoke/run-report.json`): 100/100 envelopes, 7,860 published claims, 1,627 requests (including the job-feed catch-up), 279 s, $0. The immediate refresh run (`smoke/refresh-run-report.json`) reported 0 changes. Section availability: identity, financials, leadership and locations 100 %, verified website 12 %, contact 39 %, group 10 % (all in-group companies), social profiles 5 %, hiring 2 %, dated activity 3 %. These are lower than in version 2.0 by design: the stricter identity rules withhold anything that cannot be tied to the exact company. Typical figures from the validation set:
 
 | Section | Available |
 |---|---|
